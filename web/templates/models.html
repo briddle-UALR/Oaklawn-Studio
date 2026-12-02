@@ -1,0 +1,91 @@
+{% extends 'base.html' %}
+{% block page_label %}Model lab{% endblock %}
+{% block title %}Model Lab{% endblock %}
+{% macro pct(v) %}{% if v is none or v is undefined %}—{% else %}{{ '%.1f'|format(v * 100) }}%{% endif %}{% endmacro %}
+{% macro num(v, f='%.4f') %}{% if v is none or v is undefined %}—{% else %}{{ f|format(v) }}{% endif %}{% endmacro %}
+{% macro calib_svg(table, title) %}{# reliability diagram: predicted (x) vs observed (y) win rate per tenth of predictions #}
+<figure class="calib-figure"><svg class="calib-chart" viewBox="-14 -6 236 236" role="img" aria-label="{{ title }}: predicted against observed win rate for ten groups of runners">
+  <rect x="0" y="0" width="210" height="210" class="calib-frame"/>
+  {% for t in (0.1, 0.2, 0.3, 0.4) %}<line x1="{{ t * 500 }}" y1="0" x2="{{ t * 500 }}" y2="210" class="calib-grid"/><line x1="0" y1="{{ 210 - t * 500 }}" x2="210" y2="{{ 210 - t * 500 }}" class="calib-grid"/>{% endfor %}
+  <line x1="0" y1="210" x2="210" y2="0" class="calib-ideal"/>
+  {% for c in table %}<circle cx="{{ c.mean_predicted * 500 }}" cy="{{ 210 - c.observed * 500 }}" r="4.5" class="calib-dot"><title>Predicted {{ pct(c.mean_predicted) }}, won {{ pct(c.observed) }} ({{ c.runners }} runners)</title></circle>{% endfor %}
+  <text x="105" y="228" class="calib-axis">predicted chance (0–42%)</text>
+</svg><figcaption>{{ title }}. Points on the diagonal are perfectly calibrated.</figcaption></figure>{% endmacro %}
+{% block content %}
+<div class="page-heading"><div><h1>Model <em>lab</em></h1></div></div>
+<section class="panel" id="upcoming-models">
+  <h2>Racing-form models</h2>
+  <p>Eligible DRF PDF and Equibase XML cards. Validation used Equibase 2023 races. Independent DRF accuracy is still being evaluated.</p>
+  {% if validation %}
+  <div class="table-scroll"><table class="review-table stack-sm"><thead><tr><th>Model</th><th>Inference</th><th>Features</th><th>Winner</th><th>Top 2</th><th>Top 3</th><th>Log loss</th><th>Calibration error</th><th>Races</th></tr></thead><tbody>
+  {% for name, scores in validation %}
+  {% set status = readiness|selectattr('name', 'equalto', name)|first %}
+  <tr><th scope="row">{{ name }}<span class="cell-sub">{{ 'Recommended' if loop.first else 'Odds-free' }}</span></th>
+    <td data-label="Inference">{{ 'Ready for eligible cards' if status.ready else 'Unavailable' }}</td>
+    <td data-label="Features">{{ '17' if loop.first else '14' }}</td><td data-label="Winner">{{ pct(scores.top_pick_accuracy) }}</td>
+    <td data-label="Top 2">{{ pct(scores.top2_coverage) }}</td><td data-label="Top 3">{{ pct(scores.top3_coverage) }}</td>
+    <td data-label="Log loss">{{ num(scores.race_log_loss) }}</td><td data-label="Calibration error">{{ num(scores.ece) }}</td><td data-label="Validation races">{{ '{:,}'.format(scores.races) }}</td>
+  </tr>{% endfor %}
+  </tbody></table></div>
+  {% else %}<p>Saved validation metrics are unavailable.</p>{% endif %}
+  <p>Both models use recent printed form, distance, purse, runner demographics, assigned weight and published field size. CatBoost 17 also uses the morning line.</p>
+  <a class="text-link" href="{{ url_for('race_day_predictions') }}">Open Predictions</a>
+</section>
+<details class="panel table-details" id="inference-readiness">
+  <summary>Archived form models and benchmarks</summary>
+  <div class="table-scroll"><table class="review-table stack-sm"><thead><tr><th>Model</th><th>Workflow</th><th>Inference status</th><th>Supported input</th></tr></thead>
+  <tbody>{% for item in readiness if item.scope != "Upcoming cards" %}<tr><td data-label="Model">{{ item.name }}</td><td data-label="Workflow"><a href="{{ url_for(item.endpoint) }}">{{ item.scope }}</a></td>
+  <td data-label="Inference status"><span class="pill {{ 'pill-green' if item.ready else 'pill-amber' }}">{{ 'Ready' if item.ready else 'Unavailable' }}</span></td><td data-label="Supported input">{{ item.detail }}</td></tr>{% endfor %}</tbody></table></div>
+  <details class="table-details"><summary>Archived models without a Studio inference workflow</summary><dl class="stat-list">
+  {% for name, label, endpoint in archival_models %}<div><dt>{{ name }}</dt><dd>{% if endpoint %}<a href="{{ url_for(endpoint) }}">{{ label }}</a>{% else %}{{ label }}{% endif %}</dd></div>{% endfor %}
+  </dl></details>
+</details>
+
+<details class="panel table-details" id="research-diagnostics"{% if request.args.get('diagnostics') %} open{% endif %}>
+<summary>Research diagnostics and saved evaluations</summary>
+
+{% if lab_error %}
+<section class="notice" id="research-unavailable"><svg class="ico"><use href="#i-shield"/></svg><div><strong>Research results unavailable</strong><p>{{ lab_error }}</p></div></section>
+{% elif lab %}
+{% set primary = lab.rows|selectattr('key', 'equalto', 'primary')|first %}
+{% set logistic = lab.rows|selectattr('key', 'equalto', 'logistic')|first %}
+{% set v1 = lab.rows|selectattr('key', 'equalto', 'v1')|first %}
+<section class="metrics" id="research-summary" aria-label="Selected research model">
+  <div class="metric"><div class="metric-label">SELECTED MODEL</div><div class="metric-value metric-state">CatBoost</div><div class="metric-foot">race softmax · {{ primary.features }} features</div></div>
+  <div class="metric"><div class="metric-label">WINNER PICKED · TEST</div><div class="metric-value">{{ pct(primary.test.top_pick_accuracy) }}</div><div class="metric-foot">V1: {{ pct(v1.test.top_pick_accuracy) }}</div></div>
+  <div class="metric"><div class="metric-label">WINNER IN TOP 3 · TEST</div><div class="metric-value">{{ pct(primary.test.top3_coverage) }}</div><div class="metric-foot">V1: {{ pct(v1.test.top3_coverage) }}</div></div>
+  <div class="metric"><div class="metric-label">RACE LOG LOSS · TEST</div><div class="metric-value">{{ num(primary.test.race_log_loss, '%.3f') }}</div><div class="metric-foot">V1: {{ num(v1.test.race_log_loss, '%.3f') }} · lower is better</div></div>
+</section>
+<section class="notice quiet" id="selection-note"><svg class="ico"><use href="#i-brain"/></svg><div><strong>CatBoost is the selected research model, but logistic regression performs almost as well</strong><p>On the same 207 features, logistic regression's test log loss is {{ num(logistic.test.race_log_loss, '%.3f') }} against CatBoost's {{ num(primary.test.race_log_loss, '%.3f') }}: a difference of {{ num(lab.paired['primary vs academic_logistic_full'].log_loss_diff, '%+.4f') }} whose 95% interval includes zero. Most of the gain over V1 comes from the new features, not the model type.</p></div></section>
+
+<section class="panel" id="validation-results">
+  <div class="panel-heading"><div><span class="kicker">DEVELOPMENT VALIDATION · SEPTEMBER–OCTOBER 2023</span><h3>Model comparison used for choosing</h3><p class="panel-sub">Trained on January–August 2023, scored on 6,556 later races. Every model choice was made on these months or earlier.</p></div></div>
+  <div class="table-scroll wide"><table class="compare-table"><thead><tr><th>Model</th><th>Winner picked</th><th>Top 2</th><th>Top 3</th><th>Log loss</th><th>Brier</th><th>Features</th><th>Training time</th><th>Version</th></tr></thead><tbody>
+  {% for r in lab.rows %}<tr class="{{ 'row-selected' if r.selected }}"><td><strong>{{ r.name }}</strong>{% if r.selected %} <span class="pill pill-green">SELECTED</span>{% endif %}{% if not r.market %} <span class="pill pill-neutral">NO ODDS</span>{% endif %}<span class="cell-sub">{{ r.description }}</span></td>
+    <td>{{ pct(r.dev.top_pick_accuracy) }}</td><td>{{ pct(r.dev.top2_coverage) }}</td><td>{{ pct(r.dev.top3_coverage) }}</td><td>{{ num(r.dev.race_log_loss) }}</td><td>{{ num(r.dev.race_brier) }}</td>
+    <td>{{ r.features or '—' }}</td><td>{% if r.train_seconds %}{{ '%.0f'|format(r.train_seconds) }} s{% if r.device == 'GPU' %} · GPU{% endif %}{% else %}—{% endif %}</td><td class="dim">{{ r.version }}</td></tr>{% endfor %}
+  </tbody></table></div>
+  <p class="muted-note">Top 2 was added after the development runs; it is shown where it was recorded. Training times are for January–August (about 177,000 runners).</p>
+</section>
+
+<section class="panel" id="test-results">
+  <div class="panel-heading"><div><span class="kicker">ONE TEST ROUND · NOVEMBER–DECEMBER 2023</span><h3>Final evaluation of the frozen models</h3><p class="panel-sub">{{ '{:,}'.format(lab.test_meta.races) }} races, {{ '{:,}'.format(lab.test_meta.runners) }} runners, identical for every model. {{ lab.test_meta.disclosure }}</p></div><span class="pill pill-amber">NOT INDEPENDENT</span></div>
+  <div class="table-scroll wide"><table class="compare-table"><thead><tr><th>Model</th><th>Winner picked</th><th>Top 2</th><th>Top 3</th><th>Log loss</th><th>Brier</th><th>Calibration error</th></tr></thead><tbody>
+  {% for r in lab.rows if r.test %}<tr class="{{ 'row-selected' if r.selected }}"><td><strong>{{ r.name }}</strong></td><td>{{ pct(r.test.top_pick_accuracy) }}</td><td>{{ pct(r.test.top2_coverage) }}</td><td>{{ pct(r.test.top3_coverage) }}</td><td>{{ num(r.test.race_log_loss) }}</td><td>{{ num(r.test.race_brier) }}</td><td>{{ num(r.test.ece, '%.3f') }}</td></tr>{% endfor %}
+  </tbody></table></div>
+  {% set d = lab.paired['primary vs V1 logistic (saved)'] %}{% set n = lab.paired['secondary_no_market vs V1 logistic (saved)'] %}
+  <dl class="stat-list">
+    <div><dt>Selected model vs V1, log loss (95% interval)</dt><dd>{{ num(d.log_loss_diff, '%+.3f') }} ({{ num(d.log_loss_ci[0], '%+.3f') }} to {{ num(d.log_loss_ci[1], '%+.3f') }})</dd></div>
+    <div><dt>Selected model vs V1, winner picked</dt><dd>{{ '%+.1f'|format(d.top_pick_diff * 100) }} points ({{ '%+.1f'|format(d.top_pick_ci[0] * 100) }} to {{ '%+.1f'|format(d.top_pick_ci[1] * 100) }})</dd></div>
+    <div><dt>No-odds model vs V1 with odds, log loss</dt><dd>{{ num(n.log_loss_diff, '%+.3f') }} ({{ num(n.log_loss_ci[0], '%+.3f') }} to {{ num(n.log_loss_ci[1], '%+.3f') }})</dd></div>
+    <div><dt>Oaklawn Park ({{ lab.oaklawn.primary.races }} races)</dt><dd>No improvement can be claimed: winner picked {{ pct(lab.oaklawn.primary.top_pick_accuracy) }} vs V1 {{ pct(lab.oaklawn['V1 logistic (saved)'].top_pick_accuracy) }}, intervals about ±10 points</dd></div>
+  </dl>
+  <div class="calib-row">{{ calib_svg(primary.test.calibration, 'Selected model, test races') }}{{ calib_svg(v1.test.calibration, 'V1, test races') }}</div>
+  <details class="table-details"><summary>How the final model was chosen</summary>
+    <p class="muted-note">A rule written before the last runs: in each family, use the smallest feature set within 0.002 log loss of the best. With odds: {% for k, v in lab.selection.primary_catboost_race_softmax.scores.items() %}{{ k }} {{ num(v) }}{{ ', ' if not loop.last }}{% endfor %} → <strong>{{ lab.selection.primary_catboost_race_softmax.chosen }}</strong>. Without odds: {% for k, v in lab.selection.secondary_catboost_race_softmax_no_market.scores.items() %}{{ k }} {{ num(v) }}{{ ', ' if not loop.last }}{% endfor %} → <strong>{{ lab.selection.secondary_catboost_race_softmax_no_market.chosen }}</strong>. Models were frozen on {{ lab.created[:10] }} ({{ lab.frozen_dir }}) before the test months were opened; the test cannot be run again for this freeze. TabNet was not test-scored: it was clearly worse on development data.</p>
+  </details>
+</section>
+{% endif %}
+
+</details>
+{% endblock %}

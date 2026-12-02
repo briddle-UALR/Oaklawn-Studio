@@ -1,0 +1,54 @@
+{% extends 'base.html' %}
+{% block page_label %}Racing-form research{% endblock %}
+{% block title %}Racing-form research{% endblock %}
+{% macro feature(name) %}{{ name|replace('_', ' ')|capitalize }}{% endmacro %}
+{% block content %}
+<div class="page-heading"><div><h1>Racing-form <em>research</em></h1><p>Compare frozen models on approved May–October 2023 validation races. Local academic use only.</p></div><div class="heading-actions"><a class="btn btn-outline" href="{{ url_for('race_day_predictions') }}">Upcoming race day</a><a class="btn btn-outline" href="{{ url_for('research_prediction_history') }}">Research prediction history</a></div></div>
+
+{% if error %}<section class="notice" role="alert" id="form-refusal"><svg class="ico"><use href="#i-shield"/></svg><div><strong>{{ 'Result reveal blocked' if record else 'Prediction blocked' }}</strong><p>{{ error }}</p></div></section>{% endif %}
+
+{% if record %}
+<section class="panel" id="form-ranking">
+  <div class="panel-heading"><div><h2>{{ record.track|track_label }} · Race {{ record.number }} · {{ record.race_date }}</h2><p class="panel-sub">{{ field_labels[record.field] }} · Validation fold {{ record.fold }}</p></div>
+    <div class="heading-actions"><span class="pill pill-green">{{ 'Saved research record' if record_id else 'Prediction ready' }}</span>{% if record_id and not revealed %}<a class="btn btn-outline btn-small" href="{{ url_for('racing_form_predictions', record=record_id, reveal=1) }}#form-outcome">Reveal imported result</a>{% endif %}</div>
+  </div>
+  <p class="panel-sub">{% if record.field == 'printed' %}Estimates assume every active printed runner starts. Later withdrawals are outside this scenario.{% else %}Probabilities are conditional on the archived starter group whose identities passed validation. Field features still describe the original printed card.{% endif %}</p>
+  <dl class="race-facts form-race-facts"><div><dt>Card available by</dt><dd>{{ record.card_known_as_of }}</dd></div><div><dt>Active on card</dt><dd>{{ record.active_printed|length }}</dd></div><div><dt>Scoring field</dt><dd>{{ record.scored_programs|length }} runners</dd></div><div><dt>Model version</dt><dd>V2.12D</dd></div></dl>
+  <div class="table-scroll"><table class="review-table stack-sm form-score-table"><thead><tr><th scope="col">Horse</th>{% for key in record.models %}<th scope="col">{{ model_labels[key] }}</th>{% endfor %}</tr></thead><tbody>
+  {% for row in record.rows %}<tr><td data-label="Horse"><strong>#{{ row.program }} {{ row.name }}</strong></td>
+    {% for key in record.models %}{% set score = row.scores.get(key) %}<td data-label="{{ model_labels[key] }}">
+      {% if score %}<div class="form-score"><b>{{ '%.1f'|format(score.probability * 100) }}%</b><span class="dim">Rank {{ score.rank }}</span></div>
+        <progress class="prob-progress" max="1" value="{{ score.probability }}" aria-label="Estimated probability for {{ row.name }}"></progress>
+        <details class="runner-details"><summary>Factors and missing inputs{% if score.missing %} ({{ score.missing|length }} missing){% endif %}</summary>
+          {% for reason in score.reasons %}<span class="reason-{{ reason.direction }}">{{ '+' if reason.direction == 'up' else '−' }} {{ feature(reason.feature) }}</span>{% else %}<span class="dim">No supported factor explanation for this score.</span>{% endfor %}
+          {% if score.missing %}<p class="form-missing">Missing: {% for item in score.missing %}{{ feature(item) }}{{ ', ' if not loop.last }}{% endfor %}</p>{% endif %}
+        </details>
+      {% else %}<span class="dim">{{ row.status }} · probability withheld</span>{% endif %}
+    </td>{% endfor %}</tr>{% endfor %}</tbody></table></div>
+  <p class="panel-sub form-explanation">Factors describe contributions to model scores. CatBoost uses SHAP on raw scores. Conditional logistic compares each weighted input with the scoring-field average.</p>
+  {% if record.excluded %}<p class="panel-sub">Outside the active printed field: {% for runner in record.excluded %}#{{ runner.program_number }} {{ runner.name or '' }} ({{ {'S': 'printed scratch', 'A': 'also-eligible', 'M': 'main-track-only'}[runner.status] }}){{ ', ' if not loop.last }}{% endfor %}.</p>{% endif %}
+  <details class="runner-details form-provenance"><summary>Card and model integrity details</summary><dl class="stat-list"><div><dt>Archived XML</dt><dd>{{ record.card_name }}</dd></div><div><dt>Card SHA-256</dt><dd><code>{{ record.card_sha256 }}</code></dd></div><div><dt>Freeze SHA-256</dt><dd><code>{{ record.freeze_sha256 }}</code></dd></div>{% for key in record.models %}<div><dt>{{ model_labels[key] }} input SHA-256</dt><dd><code>{{ record.artifacts[key].input_sha256 }}</code></dd></div>{% endfor %}</dl></details>
+</section>
+{% if revealed %}<section class="panel" id="form-outcome"><div class="panel-heading"><div><h2>Imported result</h2><p class="panel-sub">Outcome records are separate from the saved prediction.</p></div></div>
+{% if outcome %}<p><a class="text-link" href="{{ url_for('racing_form_job', job_id=outcome.job_id) }}">Open matched result import</a></p><div class="table-scroll"><table><thead><tr><th>Finish</th><th>Horse</th><th>Verification</th></tr></thead><tbody>
+{% for row in outcome.rows %}<tr><td>{{ row.finish }}</td><td>#{{ row.program }} {{ row.name }}</td><td>{{ 'Verified' if row.verified else 'Imported · unverified' }}</td></tr>{% endfor %}</tbody></table></div>
+{% else %}<p>No complete matching result has been imported. You can reveal it here after it is saved in Import Data.</p>{% endif %}</section>{% endif %}
+{% endif %}
+
+<section class="panel" id="form-readiness">
+  <div class="panel-heading"><div><h2>{{ 'Run another comparison' if record else 'Check prediction readiness' }}</h2><p class="panel-sub">Use the original Equibase SIMD XML from the archived validation cohort.</p></div></div>
+  {% if job_id and race_options is defined and not race_options %}
+  <a class="btn btn-outline" href="{{ url_for('racing_form_model_review', job_id=job_id) }}">Review model compatibility</a>
+  {% else %}<form class="form-research-controls" method="post" action="{{ url_for('racing_form_predictions') }}" enctype="multipart/form-data">
+    <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+    {% if job_id %}<input type="hidden" name="job" value="{{ job_id }}"><div class="field form-source"><span class="dim">Source</span><strong>{{ import_name or ('Original XML from import #' ~ job_id) }}</strong><a class="text-link" href="{{ url_for('racing_form_model_review', job_id=job_id) }}">Review model compatibility</a><a class="text-link" href="{{ url_for('racing_form_predictions') }}">Use a different XML card</a></div>
+    {% else %}<div class="field form-source"><label for="research-card">Original Equibase XML</label><input id="research-card" name="card" type="file" accept=".xml,application/xml,text/xml" required></div>{% endif %}
+    <div class="field"><label for="research-number">Race number</label>{% if race_options %}<select id="research-number" name="number" required>{% if number not in race_options %}<option value="" disabled selected>Choose a race</option>{% endif %}{% for race in race_options %}<option value="{{ race }}"{% if race == number %} selected{% endif %}>Race {{ race }}</option>{% endfor %}</select>{% else %}<input id="research-number" name="number" type="number" min="1" max="99" value="{{ number or 1 }}" required>{% endif %}</div>
+    <div class="field"><label for="research-field">Scoring field</label><select id="research-field" name="field">{% for key, label in field_labels.items() %}<option value="{{ key }}" {% if field == key %}selected{% endif %}>{{ label }}</option>{% endfor %}</select></div>
+    <div class="field"><label for="research-model">Model</label><select id="research-model" name="model">{% for key, label in model_labels.items() %}<option value="{{ key }}" {% if model == key %}selected{% endif %}>{{ label }}</option>{% endfor %}</select></div>
+    <div class="field"><label for="research-compare">Compare with</label><select id="research-compare" name="compare"><option value="">No comparison</option>{% for key, label in model_labels.items() %}<option value="{{ key }}" {% if compare == key %}selected{% endif %}>{{ label }}</option>{% endfor %}</select></div>
+    <div class="form-research-actions"><button class="btn btn-primary" name="action" value="preview">Show prediction</button><button class="btn btn-outline" name="action" value="save">Save local research record</button></div>
+  </form>{% endif %}
+</section>
+{% if recent %}<section class="panel"><div class="panel-heading"><div><h2>Recent research records</h2></div></div><ul class="form-records">{% for item in recent %}<li><a class="text-link" href="{{ url_for('racing_form_predictions', record=item.id) }}">{{ item.race }} · {{ field_labels.get(item.field, 'Historical research') }}</a></li>{% endfor %}</ul></section>{% endif %}
+{% endblock %}

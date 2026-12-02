@@ -1,0 +1,5 @@
+<nav class="demo-tabs" aria-label="AI demo views">
+  <a class="demo-tab {% if demo_view == 'research' %}active{% endif %}" href="{{ url_for('ai_demo_research') }}"><b>Historical predictions</b><small>Equibase 2023, races the model never trained on</small></a>
+  <a class="demo-tab {% if demo_view == 'future' %}active{% endif %}" href="{{ url_for('ai_demo_future') }}"><b>Full-history model</b><small>For future races; no historical predictions</small></a>
+  <a class="demo-tab {% if demo_view == 'hk' %}active{% endif %}" href="{{ url_for('ai_demo') }}"><b>Hong Kong demonstration</b><small>The earlier CC0 academic baseline</small></a>
+</nav>

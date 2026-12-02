@@ -1,0 +1,36 @@
+{% extends 'base.html' %}
+{% from '_status.html' import status_badge %}
+{% block page_label %}Race results{% endblock %}
+{% block title %}Race Results{% endblock %}
+{% block content %}
+{% set unified = source == 'all' %}
+<div class="page-heading"><div><h1>Race <em>results</em></h1></div><a class="btn btn-primary" href="{{ url_for('collector') }}"><svg class="ico"><use href="#i-upload"/></svg> Import data</a></div>
+{% set tab = 'runners' %}{% include '_database_tabs.html' %}
+<div class="panel filters"><form action="{{ url_for('results') }}" method="GET" class="filters-form" role="search">
+  {% if not unified %}<input type="hidden" name="source" value="{{ source }}">{% endif %}
+  <div class="field"><label for="track">TRACK</label><input id="track" name="track" list="results-tracks" placeholder="e.g. Oaklawn Park" value="{{ filters.track }}" maxlength="90" autocomplete="off">
+    <datalist id="results-tracks">{% for name in track_suggestions() %}<option value="{{ name }}">{% endfor %}</datalist></div>
+  <div class="field"><label for="horse">HORSE NAME</label><input id="horse" name="horse" placeholder="Part of a name" value="{{ filters.horse }}" maxlength="90" autocomplete="off"></div>
+  <div class="field narrow"><label for="exact_date">RACE DATE</label><input id="exact_date" type="date" name="exact_date" value="{{ filters.exact_date }}"></div>
+  <div class="field narrow"><label for="race_date">FROM DATE</label><input id="race_date" type="date" name="race_date" value="{{ filters.race_date }}"></div>
+  <div class="field narrow"><label for="to_date">TO DATE</label><input id="to_date" type="date" name="to_date" value="{{ filters.to_date }}"></div>
+  <div class="field narrow"><label for="race-number">RACE NUMBER</label><input id="race-number" name="race_number" type="number" min="1" value="{{ filters.race_number }}"></div>
+  <div class="field"><label for="document-class">DOCUMENT TYPE</label><select id="document-class" name="document_class"><option value="">Any type</option>
+    {% for code, label in [('PRE_RACE_CARD', 'Pre-race card'), ('RESULT_CHART', 'Result chart'), ('RESULT_RECORD', 'Other result record')] %}<option value="{{ code }}"{% if filters.document_class == code %} selected{% endif %}>{{ label }}</option>{% endfor %}</select></div>
+  <div class="field"><label for="available-results">RESULTS</label><select id="available-results" name="has_results"><option value="">Any availability</option>
+    <option value="yes"{% if filters.has_results == 'yes' %} selected{% endif %}>Recorded finish</option><option value="no"{% if filters.has_results == 'no' %} selected{% endif %}>No recorded finish</option></select></div>
+  <div class="field-action"><button class="btn btn-primary" type="submit" name="search" value="1"><svg class="ico"><use href="#i-search"/></svg> Search</button></div>
+  <div class="field-action"><a class="btn btn-outline" href="{{ url_for('results', source=source) }}">Clear</a></div>
+</form></div>
+<div class="panel result-panel">
+{% if not searched %}
+  <div class="empty"><span class="empty-mark"><svg class="ico"><use href="#i-search"/></svg></span><strong>No search yet</strong><p>Enter a horse, track or date to find races.</p></div>
+{% else %}
+  <div class="panel-heading"><div><h3>{{ '{:,}'.format(total) }} runner record{{ '' if total == 1 else 's' }}{% if unified and races is not none %} <span class="dim">in {{ '{:,}'.format(races) }} race{{ '' if races == 1 else 's' }}</span>{% endif %}</h3></div>{% if total %}<a class="btn btn-outline btn-small" href="{{ url_for('results_export', **query) }}"{% if total > 250 %} aria-describedby="export-note"{% endif %}><svg class="ico"><use href="#i-download"/></svg> Export first 250</a>{% endif %}</div>{% if total > 250 %}
+  <p class="muted-note" id="export-note">Export downloads the first 250 of these {{ '{:,}'.format(total) }} runner records. Narrow the search (horse, track or dates) to export the rest.</p>{% endif %}
+  {% if rows %}<div class="table-scroll"><table class="results-table"><thead><tr><th>DATE</th><th>TRACK</th><th>RACE</th><th>HORSE</th><th>FINISH</th><th>JOCKEY</th><th class="hide-sm">TRAINER</th><th class="hide-sm">SURFACE</th></tr></thead><tbody>{% for item in rows %}<tr><td>{{ item.race_date or '—' }}</td><td><span class="track-badge">{{ item.track|track_label }}</span></td><td>{{ item.race_number if item.race_number is not none else '—' }}</td><td><strong>{% if item.registration_id %}<a class="text-link" href="{{ url_for('horse_profile', registration_id=item.registration_id) }}" title="Open Horse History">{{ item.horse or '—' }}</a>{% elif item.import_entry_id %}<a class="text-link" href="{{ url_for('racing_form_entry', entry_id=item.import_entry_id) }}" title="Open the imported record">{{ item.horse or '—' }}</a>{% else %}{{ item.horse or '—' }}{% endif %}</strong>{% if unified %}<details class="row-sources"><summary>Sources ({{ item.sources|length }}){% if item.conflicts %} · <span class="conflict-flag">conflict</span>{% endif %}</summary>{% for name, ver in item.sources %}{{ status_badge(ver) }}{% endfor %}{% if item.match_basis and item.match_basis != 'one source' %}<span class="source-coverage">Matched by race and printed name (display only)</span>{% endif %}{% for c in item.conflicts %}<span class="pill pill-amber conflict-tag">Conflict · {{ c }}</span>{% endfor %}</details>{% endif %}</td><td>{% if item.finish_position is not none %}<span class="{{ 'winner-chip' if item.finish_position==1 else 'finish-chip' }}">{{ '#' ~ item.finish_position }}</span>{% elif item.won == 1 %}<span class="winner-chip">Winner</span>{% elif item.runner_status == 'NON_RUNNER' %}<span class="dim">Non-runner</span>{% elif item.runner_status == 'CARD_ENTRY' %}<span class="dim">Pre-race card</span>{% else %}<span class="dim">Unknown</span>{% endif %}</td><td>{{ item.jockey or '—' }}</td><td class="hide-sm">{{ item.trainer or '—' }}</td><td class="hide-sm">{{ item.surface or '—' }}</td></tr>{% endfor %}</tbody></table></div>
+  <div class="pager"><span>Page {{ page }} of {{ last_page }}</span><div>{% if page>1 %}<a class="btn btn-outline btn-small" href="{{ url_for('results', search=1, page=page-1, **query) }}">Previous</a>{% endif %}{% if page<last_page %}<a class="btn btn-outline btn-small" href="{{ url_for('results', search=1, page=page+1, **query) }}">Next →</a>{% endif %}</div></div>
+  {% else %}<div class="empty"><span class="empty-mark">∅</span><strong>No matching runner records</strong><p>Nothing in {{ labels[source] }} matches these filters. Try a shorter name or <a class="text-link" href="{{ url_for('results', source=source) }}">clear the search</a>.</p></div>{% endif %}
+{% endif %}
+</div>
+{% endblock %}

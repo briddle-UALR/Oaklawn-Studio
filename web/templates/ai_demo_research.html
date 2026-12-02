@@ -1,0 +1,98 @@
+{% extends 'base.html' %}
+{% block page_label %}AI Prediction Demo{% endblock %}
+{% block title %}Historical predictions{% endblock %}
+{% block content %}
+<div class="demo-page">
+<div class="page-heading"><div><span class="kicker">ACADEMIC RESEARCH / INACTIVE MODEL / READ-ONLY</span><h1>Historical winner predictions — <em>out of sample</em></h1><p>Every prediction on this page was saved once by a frozen model, on a race it never trained on. Pick a race, show the model's ranking, then reveal what happened.</p></div><span class="pill pill-amber">NOT A BETTING TOOL</span></div>
+{% include '_demo_tabs.html' %}
+
+{% if error %}
+<section class="panel"><div class="empty"><span class="empty-mark">!</span><strong>These predictions are unavailable</strong><p>{{ error }}</p><p class="muted-note">Nothing was guessed. The rest of Oaklawn Studio is unaffected.</p></div></section>
+{% else %}
+<section class="notice quiet demo-disclaimer"><svg class="ico"><use href="#i-shield"/></svg><div><strong>What these numbers do and do not show</strong>
+  <ul class="demo-list">
+    <li><b>Out of sample:</b> {{ perf.primary_label }} trained on races to {{ perf.training_cutoff }}. These {{ '{:,}'.format(perf.primary.races) }} races ran from {{ perf.splits.equibase_2023.test.first_date }} to {{ perf.splits.equibase_2023.test.last_date }}.</li>
+    <li><b>Results are official Equibase charts,</b> not independently checked against a second source.</li>
+    <li><b>Runners are scored at post time:</b> only horses that actually started share the 100%. The features themselves come from the card, written before race day.</li>
+    <li><b>Oaklawn sample:</b> only {{ perf.oaklawn.primary.races if perf.oaklawn else 0 }} Oaklawn races are in the test period, so its figure has a wide margin of error.</li>
+  </ul></div></section>
+
+<section class="panel">
+  <div class="panel-heading"><div><span class="kicker">STEP 1 · CHOOSE A RACE</span><h3>{{ track_name }}: {{ races|length }} held-out races</h3></div></div>
+  <form method="GET" action="{{ url_for('ai_demo_research') }}" class="control-row demo-picker">
+    <label class="field"><span>Track</span><input name="track" list="demo-tracks" value="{{ track|track_label }}" aria-label="Track"><datalist id="demo-tracks">{% for label in track_suggestions(tracks|map(attribute='code')) %}<option value="{{ label }}">{% endfor %}</datalist></label>
+    <button class="btn btn-outline" type="submit">Show track</button>
+  </form>
+  <form method="GET" action="{{ url_for('ai_demo_research') }}" class="control-row demo-picker demo-picker-race">
+    <input type="hidden" name="track" value="{{ track }}">
+    <label class="field"><span>Race</span><select name="race" aria-label="Historical race">{% for d, group in races|groupby('race_date') %}<optgroup label="{{ d }}">{% for r in group %}<option value="{{ r.race_id }}" {% if r.race_id == race_id %}selected{% endif %}>{{ d[5:] }} · race {{ r.race_number }} · {{ r.runners }} runners</option>{% endfor %}</optgroup>{% endfor %}</select></label>
+    <button class="btn btn-outline" type="submit">Show race</button>
+  </form>
+</section>
+
+{% set first = card[0] %}
+<section class="panel">
+  <div class="panel-heading demo-heading-action"><div><span class="kicker">STEP 2 · THE RACE CARD (PRE-RACE INFORMATION ONLY)</span><h3>{{ track_name }} · race {{ first.race_number }} · {{ first.race_date }}</h3>
+    <p class="panel-sub">{{ '%.1f'|format(first.distance_furlongs) }} furlongs · {{ surface }} · {{ card|length }} starters · race ID {{ race_id }}</p></div>
+    <form method="GET" action="{{ url_for('ai_demo_research') }}#prediction"><input type="hidden" name="track" value="{{ track }}"><input type="hidden" name="race" value="{{ race_id }}"><input type="hidden" name="predict" value="1"><button class="btn btn-primary" type="submit" id="predict-button">Show prediction <svg class="ico"><use href="#i-arrow"/></svg></button></form></div>
+  <div class="table-scroll"><table class="demo-card"><thead><tr><th>No.</th><th>Horse</th><th>Post</th><th>Morning line</th><th>Age</th><th>Lb</th><th>Starts / wins</th><th>Last finish</th><th>Last speed</th><th>Days off</th><th>Jockey win</th><th>Trainer win</th></tr></thead><tbody>
+  {% for r in card %}<tr><td>{{ r.program_number }}</td><td>{{ r.runner_name or r.horse_key }}</td>
+    <td>{{ '%g'|format(r.post_position) if r.post_position == r.post_position else '—' }}</td>
+    <td>{{ '%.0f%%'|format(100 * r.morning_line_implied) if r.morning_line_implied == r.morning_line_implied else '—' }}</td>
+    <td>{{ '%g'|format(r.horse_age) if r.horse_age == r.horse_age else '—' }}</td><td>{{ '%g'|format(r.actual_weight) if r.actual_weight == r.actual_weight else '—' }}</td>
+    <td>{{ '%g / %g'|format(r.past_starts, r.past_wins) if r.past_starts == r.past_starts else '—' }}</td>
+    <td>{{ '%g'|format(r.last_finish) if r.last_finish == r.last_finish else 'first start' if r.past_starts == 0 else '—' }}</td>
+    <td>{{ '%.0f'|format(r.last_speed) if r.last_speed == r.last_speed else '—' }}</td><td>{{ '%g'|format(r.days_since_last) if r.days_since_last == r.days_since_last else '—' }}</td>
+    <td>{{ '%.0f%%'|format(100 * r.jockey_win_pct) if r.jockey_win_pct == r.jockey_win_pct else '—' }}</td><td>{{ '%.0f%%'|format(100 * r.trainer_win_pct) if r.trainer_win_pct == r.trainer_win_pct else '—' }}</td></tr>{% endfor %}
+  </tbody></table></div>
+  <p class="muted-note">The finishing order is not on this page until you ask for it. Morning line is the printed pre-race estimate, not final odds.</p>
+</section>
+
+{% if prediction %}{% set top = prediction[0] %}
+<section class="panel demo-result" id="prediction">
+  <div class="panel-heading demo-heading-action"><div><span class="kicker">STEP 3 · THE SAVED OUT-OF-SAMPLE PREDICTION</span><h3>Predicted winner: No. {{ top.program_number }} {{ top.runner_name or top.horse_key }} — {{ '%.1f'|format(100 * top.probability) }}%</h3>
+    <p class="panel-sub">{{ perf.primary_label }} · training cutoff {{ perf.training_cutoff }} · saved {{ perf.scored_utc }}. Read from the file, not recomputed.</p></div>
+    {% if not revealed %}<form method="GET" action="{{ url_for('ai_demo_research') }}#prediction"><input type="hidden" name="track" value="{{ track }}"><input type="hidden" name="race" value="{{ race_id }}"><input type="hidden" name="predict" value="1"><input type="hidden" name="reveal" value="1"><button class="btn btn-outline" type="submit" id="reveal-button">Reveal actual result</button></form>{% endif %}</div>
+  {% if revealed %}{% set winner = prediction|selectattr('won', 'equalto', 1)|first %}
+  <div class="alert {{ 'alert-success' if top.won == 1 else 'alert-warning' }} demo-verdict">{% if top.won == 1 %}The model's top pick <b>won</b>.{% else %}The model's top pick finished <b>{{ top.finish_position }}</b>. The winner was No. {{ winner.program_number }} {{ winner.runner_name }}, ranked <b>{{ winner.rank }}</b> by the model at {{ '%.1f'|format(100 * winner.probability) }}%.{% endif %} Revealing the result did not change any prediction.</div>{% endif %}
+  <div class="table-scroll"><table class="demo-pred"><thead><tr><th>Rank</th><th>No.</th><th>Horse</th><th class="prob-head">Win chance</th><th>Why (largest factors)</th>{% if revealed %}<th>Actual finish</th>{% endif %}</tr></thead><tbody>
+  {% for p in prediction %}<tr class="{{ 'pred-top' if p.rank == 1 else '' }}{{ ' pred-won' if revealed and p.won == 1 else '' }}">
+    <td>{{ p.rank }}</td><td>{{ p.program_number }}</td><td>{{ p.runner_name or p.horse_key }}{% if p.rank == 1 %} <span class="pill pill-green">PICK</span>{% endif %}</td>
+    <td class="prob-cell"><progress class="progress-track prob-progress" max="1000" value="{{ (1000 * p.probability / top.probability)|round|int }}" aria-hidden="true"></progress><b>{{ '%.1f'|format(100 * p.probability) }}%</b></td>
+    <td class="reasons">{% for t in p.reasons_up %}<span class="reason-up">▲ {{ t }}</span>{% endfor %}{% for t in p.reasons_down %}<span class="reason-down">▼ {{ t }}</span>{% endfor %}</td>
+    {% if revealed %}<td>{% if p.won == 1 %}<span class="winner-chip">1st · WON</span>{% else %}{{ p.finish_position }}{% endif %}</td>{% endif %}</tr>{% endfor %}
+  </tbody></table></div>
+  <p class="muted-note">"Why" lists the features that most moved this runner's score. They describe the model's arithmetic, not proven causes.</p>
+</section>
+{% endif %}
+
+<section class="panel">
+  <div class="panel-heading"><div><span class="kicker">HOW GOOD IS IT? · SAVED HELD-OUT RESULTS</span><h3>{{ '{:,}'.format(perf.primary.races) }} unseen Equibase races, scored once</h3><p class="panel-sub">Read from <code>test_metrics.json</code>; nothing here is recomputed. Brackets are 95% intervals. Experiment <code>{{ perf.experiment }}</code>.</p></div></div>
+  <div class="metrics demo-metrics">
+    <div class="metric"><span class="metric-label">Chosen model</span><span class="metric-value">{{ '%.1f'|format(100 * perf.primary.accuracy) }}%</span><span class="metric-foot">winners picked [{{ '%.1f'|format(100 * perf.primary.accuracy_ci[0]) }}–{{ '%.1f'|format(100 * perf.primary.accuracy_ci[1]) }}%] · log loss {{ '%.3f'|format(perf.primary.log_loss) }}</span></div>
+    <div class="metric"><span class="metric-label">Morning-line favourite</span><span class="metric-value">{{ '%.1f'|format(100 * perf.morning_line.accuracy) }}%</span><span class="metric-foot">printed pre-race baseline · log loss {{ '%.3f'|format(perf.morning_line.log_loss) }}</span></div>
+    <div class="metric"><span class="metric-label">Random guess</span><span class="metric-value">{{ '%.1f'|format(100 * perf.uniform.random) }}%</span><span class="metric-foot">expected winners picked · log loss {{ '%.3f'|format(perf.uniform.log_loss) }}</span></div>
+  </div>
+  <div class="table-scroll"><table class="demo-model-table"><thead><tr><th>Model</th><th>Winners picked</th><th>Race log loss</th><th>Brier</th></tr></thead><tbody>
+  {% for r in perf.rows %}<tr class="{{ 'pred-top' if r.primary else '' }}"><td>{{ r.label }}{% if r.primary %} <span class="pill pill-green">CHOSEN ON VALIDATION</span>{% endif %}</td><td>{{ '%.1f'|format(100 * r.accuracy) }}% [{{ '%.1f'|format(100 * r.accuracy_ci[0]) }}–{{ '%.1f'|format(100 * r.accuracy_ci[1]) }}]</td><td>{{ '%.3f'|format(r.log_loss) }}</td><td>{{ '%.3f'|format(r.brier) }}</td></tr>{% endfor %}
+  </tbody></table></div>
+  <p class="demo-callout">{% if perf.tabnet_beats_logistic %}<b>TabNet beat logistic regression</b> on log loss on these features.{% else %}<b>TabNet did not beat logistic regression</b> on log loss on these features.{% endif %} Logistic: {{ '%.3f'|format(perf.logistic.log_loss) }}. TabNet: {{ '%.3f'|format(perf.tabnet.log_loss) }}.</p>
+</section>
+
+{% if perf.oaklawn %}
+<section class="panel">
+  <div class="panel-heading"><div><span class="kicker">OAKLAWN PARK ONLY</span><h3>{{ perf.oaklawn.primary.correct }} winners in {{ perf.oaklawn.primary.races }} races ({{ '%.1f'|format(100 * perf.oaklawn.primary.accuracy) }}%)</h3><p class="panel-sub">{{ perf.oaklawn.dates[0] }} to {{ perf.oaklawn.dates[1] }}. 95% interval {{ '%.1f'|format(100 * perf.oaklawn.primary.accuracy_ci[0]) }}–{{ '%.1f'|format(100 * perf.oaklawn.primary.accuracy_ci[1]) }}%: too small a sample for a firm verdict on Oaklawn. Morning-line favourite {{ '%.1f'|format(100 * perf.oaklawn.morning_line.accuracy) }}%; random guess {{ '%.1f'|format(100 * perf.oaklawn.uniform.random) }}%.</p></div></div>
+</section>
+{% endif %}
+
+<div class="dashboard-grid demo-explain">
+  <section class="panel"><div class="panel-heading"><div><span class="kicker">BY TRACK · CHOSEN MODEL</span><h3>Tracks with at least 50 test races</h3></div></div>
+    <div class="table-scroll"><table><thead><tr><th>Track</th><th>Races</th><th>Winners picked [95%]</th><th>Morning line</th><th>Log loss</th></tr></thead><tbody>
+    {% for t in perf.tracks %}<tr><td>{{ t.name }}</td><td>{{ t.races }}</td><td>{{ '%.1f'|format(100 * t.accuracy) }}% [{{ '%.1f'|format(100 * t.accuracy_ci[0]) }}–{{ '%.1f'|format(100 * t.accuracy_ci[1]) }}]</td><td>{{ '%.1f'|format(100 * t.morning_line_accuracy) }}%</td><td>{{ '%.3f'|format(t.log_loss) }}</td></tr>{% endfor %}
+    </tbody></table></div></section>
+  <section class="panel"><div class="panel-heading"><div><span class="kicker">WHAT DRIVES ITS TOP PICKS</span><h3>Most common factors</h3><p class="panel-sub">Share of test races where this feature was a leading reason for the top pick.</p></div></div>
+    <ul class="stat-list demo-weights">{% for w in factors %}<li><span>{{ w.feature }}</span><b>{{ '%.0f%%'|format(100 * w.share) }}</b></li>{% endfor %}</ul></section>
+</div>
+{% endif %}
+</div>
+{% endblock %}

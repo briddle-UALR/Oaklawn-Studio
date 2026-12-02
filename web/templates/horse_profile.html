@@ -1,0 +1,111 @@
+{% extends 'base.html' %}
+{% block page_label %}Horse history{% endblock %}
+{% block title %}{{ p.name or 'Horse' }} | Horse History{% endblock %}
+{% block content %}
+{% set flagpill = {'MULTIPLE_NAMES': 'pill-red', 'NO_REGISTRATION_ID': 'pill-red'} %}
+<div class="page-heading"><div><span class="kicker">HORSE HISTORY / READ ONLY</span><h1>{{ p.name or '(name not recorded)' }}</h1>
+<p>{% if p.registration_id %}Registration ID <code>{{ p.registration_id }}</code>{% else %}No registration ID · chart entry {{ p.race_key }}{% endif %}{% if p.foaling_year %} · foaled {{ p.foaling_year }}{% endif %}{% if p.sex %} · sex {{ p.sex }}{% endif %}{% if p.country %} · {{ p.country }}{% endif %}</p></div>
+<a class="btn btn-outline" href="{{ url_for('horse_search') }}"><svg class="ico"><use href="#i-search"/></svg> New search</a></div>
+{% include '_database_tabs.html' %}
+<nav class="jump-bar" aria-label="On this page"><span>ON THIS PAGE</span><a href="#identity">Identity &amp; pedigree</a>{% if f.kind != 'workouts' %}<a href="#races">Races &amp; past performances ({{ races.all }})</a>{% endif %}{% if f.kind != 'races' %}<a href="#workouts">Workouts ({{ workouts.all }})</a>{% endif %}{% if p.look_alikes %}<a href="#similar">Similar names</a>{% endif %}</nav>
+
+{% if p.flags %}<div class="notice"><svg class="ico"><use href="#i-shield"/></svg><div><strong>Identity notes, nothing merged</strong>{% for code, why in p.flags %}<p><span class="pill {{ flagpill.get(code, 'pill-amber') }}">{{ code|replace('_',' ') }}</span> {{ why }}</p>{% endfor %}</div></div>{% endif %}
+<div class="notice quiet"><svg class="ico"><use href="#i-clock"/></svg><div><strong>How times are shown</strong><p>The race winning time and fractions belong to the race leader, not to this horse. Thoroughbred individual finishing times are not in the source and are never estimated. Only workout and race times the time audit marked VALID are shown as trusted decoded values; others are flagged. Review data only: nothing here is approved for training.</p></div></div>
+
+<section class="metrics">
+  <div class="metric"><div class="metric-label">OFFICIAL CHART ROWS <svg class="ico"><use href="#i-flag"/></svg></div><div class="metric-value">{{ p.counts.charts }}</div><div class="metric-foot">2023 full-field charts</div></div>
+  <div class="metric"><div class="metric-label">PP LINES <svg class="ico"><use href="#i-file"/></svg></div><div class="metric-value">{{ p.counts.pp_lines }}</div><div class="metric-foot">past-performance lines, 2018–2023</div></div>
+  <div class="metric"><div class="metric-label">WORKOUTS <svg class="ico"><use href="#i-clock"/></svg></div><div class="metric-value">{{ p.workouts.rows|length }}</div><div class="metric-foot">{{ p.workouts.source or 'not available' }}</div></div>
+  <div class="metric"><div class="metric-label">RACE RECORDS <svg class="ico"><use href="#i-database"/></svg></div><div class="metric-value">{{ p.races|length }}</div><div class="metric-foot">{{ p.counts.cards }} card entries · {{ p.counts.scratches }} earlier scratches</div></div>
+</section>
+
+<div class="dashboard-grid">
+<section class="panel" id="identity"><div class="panel-heading"><div><span class="kicker">HORSE</span><h3>Identity and pedigree</h3><p class="panel-sub">As printed in the source; blanks were not recorded.</p></div></div>
+<div class="detail-list">
+  <div><span>Registration ID</span><b>{{ p.registration_id or 'none in source' }}</b></div>
+  <div><span>Names as printed</span><b>{% for name, sources in p.names.items() %}{{ name }} <span class="dim">({{ sources|sort|join(', ') }})</span>{% if not loop.last %}<br>{% endif %}{% else %}{{ p.name }}{% endfor %}</b></div>
+  <div><span>Foaling year / sex</span><b>{{ p.foaling_year or '—' }} / {{ p.sex or '—' }}</b></div>
+  <div><span>Color</span><b>{{ p.pedigree.color or '—' }}</b></div>
+  <div><span>Foaling area / bred</span><b>{{ p.pedigree.foaling_area or '—' }}{% if p.pedigree.bred_location %} · {{ p.pedigree.bred_location }}{% endif %}</b></div>
+  <div><span>Sire</span><b>{{ p.pedigree.sire or '—' }}</b></div>
+  <div><span>Dam</span><b>{{ p.pedigree.dam or '—' }}</b></div>
+  <div><span>Dam sire</span><b>{{ p.pedigree.dam_sire or '—' }}</b></div>
+  <div><span>Breeder</span><b>{{ p.pedigree.breeder or '—' }}</b></div>
+  <div><span>Production horses row</span><b>{% if p.horse %}horse_id {{ p.horse.horse_id }}{% else %}none{% endif %}</b></div>
+</div></section>
+<section class="panel"><div class="panel-heading"><div><span class="kicker">HISTORICAL CONNECTIONS</span><h3>Trainers, jockeys, owners</h3><p class="panel-sub">From the race records below, with the dates each one was recorded.</p></div></div>
+{% if p.connections %}<p class="scroll-hint">Swipe the table sideways for more columns →</p><div class="table-scroll wide"><table><thead><tr><th>ROLE</th><th>NAME</th><th>ID</th><th>RECORDS</th><th>FIRST</th><th>LAST</th></tr></thead><tbody>
+{% for c in p.connections %}<tr><td>{{ c.role|upper }}</td><td>{{ c.name }}</td><td class="dim">{{ c.id or '—' }}</td><td>{{ c.races }}</td><td>{{ c.first or '—' }}</td><td>{{ c.last or '—' }}</td></tr>{% endfor %}
+</tbody></table></div>{% else %}<div class="empty small"><strong>No connections recorded</strong></div>{% endif %}
+</section>
+</div>
+
+{% if p.look_alikes %}
+<section class="panel fetch-panel" id="similar"><div class="panel-heading"><div><span class="kicker">AMBIGUOUS NAME</span><h3>Other horses with the same or a similar name</h3><p class="panel-sub">Different registration IDs, so different horses. Their records are not shown on this page.</p></div></div>
+<p class="scroll-hint">Swipe the table sideways for more columns →</p><div class="table-scroll wide"><table><thead><tr><th>HORSE</th><th>REGISTRATION ID</th><th>FOALED</th><th>SEX</th><th>CHART RACES</th><th>WORKOUTS</th><th></th></tr></thead><tbody>
+{% for h in p.look_alikes %}<tr><td><strong>{{ h.name }}</strong></td><td><code>{{ h.registration_id }}</code></td><td>{{ h.foaling_year or '—' }}</td><td>{{ h.sex or '—' }}</td><td>{{ h.charts }}</td><td>{{ h.workouts }}</td><td><a class="btn btn-outline btn-small" href="{{ url_for('horse_profile', registration_id=h.registration_id) }}">Open →</a></td></tr>{% endfor %}
+</tbody></table></div></section>
+{% endif %}
+
+<div class="panel filters"><form method="GET" class="filters-form" action="">
+  {% if p.race_key %}<input type="hidden" name="race_key" value="{{ p.race_key }}"><input type="hidden" name="entry_key" value="{{ p.entry_key }}">{% endif %}
+  <div class="field narrow"><label for="date_from">FROM DATE</label><input id="date_from" type="date" name="date_from" value="{{ f.date_from }}"></div>
+  <div class="field narrow"><label for="date_to">TO DATE</label><input id="date_to" type="date" name="date_to" value="{{ f.date_to }}"></div>
+  <div class="field narrow"><label for="track">TRACK</label><select id="track" name="track"><option value="">All tracks</option>{% for t in tracks %}<option value="{{ t }}" {% if f.track == t %}selected{% endif %}>{{ t }}</option>{% endfor %}</select></div>
+  <div class="field narrow"><label for="surface">SURFACE</label><select id="surface" name="surface"><option value="">All surfaces</option>{% for s in surfaces %}<option value="{{ s }}" {% if f.surface == s %}selected{% endif %}>{{ s|title }}</option>{% endfor %}</select></div>
+  <div class="field narrow"><label for="distance">DISTANCE</label><select id="distance" name="distance"><option value="">All distances</option>{% for value, label in distances %}<option value="{{ value }}" {% if f.distance == value %}selected{% endif %}>{{ label }}</option>{% endfor %}</select></div>
+  <div class="field narrow"><label for="kind">RECORDS</label><select id="kind" name="kind"><option value="all" {% if f.kind == 'all' %}selected{% endif %}>Races and workouts</option><option value="races" {% if f.kind == 'races' %}selected{% endif %}>Races only</option><option value="workouts" {% if f.kind == 'workouts' %}selected{% endif %}>Workouts only</option></select></div>
+  <div class="field narrow"><label for="order">ORDER</label><select id="order" name="order"><option value="desc" {% if f.order == 'desc' %}selected{% endif %}>Newest first</option><option value="asc" {% if f.order == 'asc' %}selected{% endif %}>Oldest first</option></select></div>
+  <div class="field-action"><button class="btn btn-primary" type="submit">Apply</button></div>
+  <div class="field-action"><a class="btn btn-outline" href="{{ clear_url }}">Clear</a></div>
+</form></div>
+
+{% if f.kind != 'workouts' %}
+<section class="panel result-panel fetch-panel" id="races"><div class="panel-heading"><div><span class="kicker">RACE HISTORY / ALL FINISHES</span><h3>{{ races.total }} race record{{ '' if races.total == 1 else 's' }}{% if races.total != races.all %} <span class="dim">of {{ races.all }}</span>{% endif %}</h3><p class="panel-sub">Every start, scratch and card entry, not just top-three finishes. Calls show position / lengths behind the leader.</p></div></div>
+{% if races.rows %}<p class="scroll-hint">Swipe the table sideways for more columns →</p><div class="table-scroll wide"><table class="history-table"><thead><tr><th>DATE</th><th>TRACK</th><th>RACE</th><th>FINISH</th><th>FIELD</th><th>DISTANCE</th><th>SURFACE</th><th>COND</th><th>CLASS / PURSE</th><th>RACE WIN TIME</th><th>CALLS</th><th>BEATEN</th><th>SPEED</th><th>ODDS</th><th>WGT</th><th>JOCKEY</th><th>TRAINER</th><th>COMMENT</th><th>SOURCE</th></tr></thead><tbody>
+{% for r in races.rows %}
+<tr><td>{{ r.date or '—' }}</td><td><span class="track-badge">{{ r.track|track_label }}</span></td><td>{{ r.race_number or '—' }}</td>
+<td>{% if r.status == 'STARTER' %}<span class="{{ 'winner-chip' if r.finish == '1' else 'finish-chip' }}">{{ r.finish or '?' }}{% if r.field_size %} of {{ r.field_size }}{% endif %}</span>{% for n in r.finish_notes %} <span class="pill pill-amber">{{ n|upper }}</span>{% endfor %}{% else %}<span class="pill {{ 'pill-red' if r.status == 'SCRATCHED' else 'pill-neutral' }}">{{ r.finish }}</span>{% if r.scratch_reason %}<br><span class="dim">{{ r.scratch_reason }}</span>{% endif %}{% endif %}</td>
+<td>{{ r.field_size or '—' }}</td><td>{{ r.distance or '—' }}</td><td title="{{ r.surface_label }}">{{ (r.surface or '—')|title }}</td><td>{{ r.condition or '—' }}</td>
+<td>{{ r.race_type or '—' }}{% if r.race_class %} <span class="dim">{{ r.race_class }}</span>{% endif %}{% if r.grade %} <span class="pill pill-neutral">G{{ r.grade }}</span>{% endif %}<br><span class="dim">{% if r.purse %}${{ r.purse }}{% endif %}{% if r.claim_price %} · clm {{ r.claim_price }}{% endif %}</span></td>
+<td>{% if r.win_time and r.win_time.label %}{{ r.win_time.label }}{% if r.win_time.flag %} <span class="pill pill-amber" title="{{ r.win_time.reason }}">{{ r.win_time.flag|replace('_',' ') }}</span>{% endif %}{% elif r.win_time and r.win_time.flag %}<span class="pill pill-neutral" title="{{ r.win_time.reason }}">{{ r.win_time.flag|replace('_',' ') }}</span>{% else %}<span class="dim">—</span>{% endif %}</td>
+<td class="dim">{% for c in r.calls %}{{ c.call }}: {{ c.position }}{% if c.lengths not in ('', '0', '0.0') %}/{{ c.lengths }}{% endif %}{% if not loop.last %} · {% endif %}{% else %}—{% endfor %}</td>
+<td>{{ r.beaten_lengths or '—' }}</td><td>{{ r.speed_rating or '—' }}</td><td>{{ r.odds or '—' }}{% if r.favorite %} <span class="pill pill-green">FAV</span>{% endif %}</td><td>{{ r.weight or '—' }}</td>
+<td>{{ r.jockey or ('ID ' ~ r.jockey_id if r.jockey_id else '—') }}</td><td>{{ r.trainer or ('ID ' ~ r.trainer_id if r.trainer_id else '—') }}</td><td class="dim">{{ r.comment or '—' }}</td>
+<td><details class="row-details"><summary>{{ r.source_label }}</summary><div class="detail-list">
+  <div><span>Fractions (race leader)</span><b>{{ r.fractions|join(' · ') or 'not recorded' }}</b></div>
+  <div><span>This horse's own time</span><b>{% if r.individual_time and r.individual_time.seconds is not none %}{{ r.individual_time.label }} <span class="pill {{ 'pill-green' if r.individual_time.trusted else 'pill-amber' }}">{{ r.individual_time.category }}</span> <span class="dim">{{ r.individual_time.source }}</span>{% elif r.individual_time %}not available ({{ r.individual_time.category|replace('_',' ')|lower }}{% if r.individual_time.reason %}: {{ r.individual_time.reason }}{% endif %}), not estimated{% else %}—{% endif %}</b></div>
+  {% if r.pp_figures %}<div><span>PP figures (raw, as published)</span><b>{% for k, v in r.pp_figures.items() %}{{ k }} {{ v }}{% if not loop.last %} · {% endif %}{% endfor %}</b></div>{% endif %}
+  {% if r.race_name %}<div><span>Race name</span><b>{{ r.race_name }}</b></div>{% endif %}
+  <div><span>Program / post</span><b>{{ r.program or '—' }} / {{ r.post or '—' }}</b></div>
+  <div><span>Equipment / medication</span><b>{{ r.equipment or '—' }} / {{ r.medication or '—' }}</b></div>
+  {% if r.owner %}<div><span>Owner</span><b>{{ r.owner }}</b></div>{% endif %}
+  {% if r.long_comment %}<div><span>Long comment</span><b>{{ r.long_comment }}</b></div>{% endif %}
+  <div><span>Surface as published</span><b>{{ r.surface_label or '—' }}</b></div>
+  {% if r.footnote %}<div><span>Race footnote</span><b class="wrap">{{ r.footnote }}</b></div>{% endif %}
+  <div><span>Provenance</span><b class="wrap">{{ r.provenance|join(' | ') }}</b></div>
+</div></details></td></tr>
+{% endfor %}
+</tbody></table></div>
+<div class="pager"><span>Page {{ races.page }} of {{ races.last_page }}</span><div>{% if races.page > 1 %}<a class="btn btn-outline btn-small" href="{{ page_url(rp=races.page-1) }}#races">Previous</a>{% endif %}{% if races.page < races.last_page %}<a class="btn btn-outline btn-small" href="{{ page_url(rp=races.page+1) }}#races">Next →</a>{% endif %}</div></div>
+{% else %}<div class="empty small"><strong>No race records{% if races.all %} match these filters{% endif %}</strong>{% if not races.all %}<p>This horse has no race lines in the source (for example a workout-only horse).</p>{% endif %}</div>{% endif %}
+</section>
+{% endif %}
+
+{% if f.kind != 'races' %}
+<section class="panel result-panel fetch-panel" id="workouts"><div class="panel-heading"><div><span class="kicker">WORKOUT HISTORY</span><h3>{{ workouts.total }} workout{{ '' if workouts.total == 1 else 's' }}{% if workouts.total != workouts.all %} <span class="dim">of {{ workouts.all }}</span>{% endif %}</h3><p class="panel-sub">Raw time exactly as recorded; decoded seconds from the time audit (packed M SS hh: 10020 = 1:00.20). Only VALID times are trusted.</p></div></div>
+{% if workouts.rows %}<p class="scroll-hint">Swipe the table sideways for more columns →</p><div class="table-scroll wide"><table><thead><tr><th>DATE</th><th>TRACK</th><th>DISTANCE</th><th>RAW TIME</th><th>DECODED</th><th>TIME STATUS</th><th>RANK</th><th>SURFACE</th><th>COND</th><th>TYPE</th><th>NOTES</th><th>PUBLISHED</th><th>SOURCE</th></tr></thead><tbody>
+{% for w in workouts.rows %}<tr><td>{{ w.date }}</td><td><span class="track-badge">{{ w.track|track_label }}</span></td><td>{{ w.distance or '—' }}{% if w.about %} <span class="dim">(about)</span>{% endif %}</td><td><code>{{ w.raw_time }}</code></td>
+<td>{% if w.seconds is not none %}{% if w.trusted %}<strong>{{ w.time_label }}</strong> <span class="dim">{{ '%.2f'|format(w.seconds) }} s</span>{% else %}<span class="dim">{{ w.time_label }} (untrusted)</span>{% endif %}{% else %}<span class="dim">—</span>{% endif %}</td>
+<td><span class="pill {{ 'pill-green' if w.trusted else 'pill-red' if w.category in ('SUSPICIOUS','UNCERTAIN_ENCODING') else 'pill-neutral' }}" title="{{ w.reason }}">{{ w.category|replace('_',' ') }}</span>{% if w.reason %}<br><span class="dim">{{ w.reason }}</span>{% endif %}</td>
+<td>{% if w.ranking %}{{ w.ranking }} of {{ w.ranking_group or '?' }}{% else %}—{% endif %}</td><td title="{{ w.surface_label }}">{{ w.surface_label or (w.surface|title) or '—' }}</td><td>{{ w.condition or '—' }}</td>
+<td>{{ w.workout_type or '—' }}{% if w.workout_type_label %} <span class="dim">{{ w.workout_type_label }}</span>{% endif %}{% if w.gate %} <span class="dim">gate {{ w.gate }}</span>{% endif %}</td>
+<td class="dim">{{ [w.comment, ('rails up ' ~ w.dog) if w.dog else '', ('rider ' ~ w.rider_type) if w.rider_type else '']|select|join(' · ') or '—' }}</td>
+<td>{{ w.published or '—' }}</td><td class="dim" title="card SHA-256 {{ w.card_sha256 }}">{{ w.source_member or p.workouts.source }}{% if w.sightings %} · seen {{ w.sightings }}×{% endif %}</td></tr>{% endfor %}
+</tbody></table></div>
+<div class="pager"><span>Page {{ workouts.page }} of {{ workouts.last_page }}</span><div>{% if workouts.page > 1 %}<a class="btn btn-outline btn-small" href="{{ page_url(wp=workouts.page-1) }}#workouts">Previous</a>{% endif %}{% if workouts.page < workouts.last_page %}<a class="btn btn-outline btn-small" href="{{ page_url(wp=workouts.page+1) }}#workouts">Next →</a>{% endif %}</div></div>
+{% else %}<div class="empty small"><strong>No workouts{% if workouts.all %} match these filters{% endif %}</strong>{% if p.workouts.note %}<p>{{ p.workouts.note }}</p>{% endif %}</div>{% endif %}
+</section>
+{% endif %}
+
+{% endblock %}

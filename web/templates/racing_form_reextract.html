@@ -1,0 +1,29 @@
+{% extends 'base.html' %}
+{% block page_label %}Import files{% endblock %}
+{% block title %}Review updated DRF extraction{% endblock %}
+{% block content %}
+<div class="page-heading"><div><h1>Review updated DRF extraction</h1><p>{{ job.original_name }}</p></div></div>
+{% if error %}<p role="alert" class="alert alert-error">{{ error }}</p>{% endif %}
+{% if proposal and proposal.diffs %}
+<section class="panel">
+<h2>{{ proposal.diffs|length }} proposed changes</h2>
+<p>Compare these values with the original PDF. Confirming saves the whole list as a new version of this import. Earlier versions and manual edits are preserved.</p>
+<p><a href="{{ url_for('racing_form_original', job_id=job.job_id) }}" target="_blank" rel="noopener">Open original PDF</a></p>
+<div class="table-scroll"><table class="review-table stack-sm" data-drf-diff>
+<thead><tr><th>Record</th><th>Field</th><th>Saved value</th><th>New value</th></tr></thead>
+<tbody>{% for d in proposal.diffs %}<tr><td data-label="Record">{{ d.record }}</td><td data-label="Field">{{ {'speed_figure': 'DRF Beyer Speed Figure', 'official_finish': 'Printed historical finish'}.get(d.field, d.field|replace('_', ' ')) }}</td><td data-label="Saved value">{{ d.old if d.old is not none else '—' }}</td><td data-label="New value">{{ d.new if d.new is not none else '—' }}</td></tr>{% endfor %}</tbody>
+</table></div>
+<form method="POST">
+<input type="hidden" name="_csrf" value="{{ csrf_token }}">
+<input type="hidden" name="base_token" value="{{ proposal.version.token }}">
+<input type="hidden" name="drf_token" value="{{ proposal.token }}">
+<div class="filters-form">
+<div class="field"><label for="reviewer">Reviewer</label><input id="reviewer" name="reviewer" required maxlength="60"></div>
+<div class="field"><label for="reason">Reason</label><input id="reason" name="reason" required maxlength="300"></div>
+</div>
+<button class="btn btn-primary" type="submit">Confirm and save new version</button>
+</form>
+</section>
+{% elif proposal %}<p>The current saved version has no proposed changes.</p>{% endif %}
+<p><a href="{{ url_for('racing_form_job', job_id=job.job_id) }}">Back to import</a></p>
+{% endblock %}

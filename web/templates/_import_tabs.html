@@ -1,0 +1,7 @@
+<nav class="import-tabs" aria-label="Data import pages">
+  {% for key, endpoint, label, hint in (
+       ('collector', 'collector', 'Import files', 'Racing forms, charts and CSV files'),
+       ('verification', 'verification', 'Verify charts', 'Compare official charts, then approve')) %}
+  <a class="import-tab {% if nav == key %}active{% endif %}" href="{{ url_for(endpoint) }}"{% if nav == key %} aria-current="page"{% endif %}><strong>{{ label }}</strong><span>{{ hint }}</span></a>
+  {% endfor %}
+</nav>

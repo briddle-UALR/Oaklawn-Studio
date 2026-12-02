@@ -1,0 +1,94 @@
+{% extends 'base.html' %}
+{% block page_label %}Overview{% endblock %}
+{% block title %}Overview{% endblock %}
+{% macro icon(name) %}<svg class="ico" aria-hidden="true"><use href="#i-{{ name }}"/></svg>{% endmacro %}
+{% macro metric(label, value) %}
+  <div class="overview-metric"><dt>{{ label }}</dt><dd>{{ '{:,}'.format(value) if value is not none else '—' }}</dd></div>
+{% endmacro %}
+{% block content %}
+<header class="overview-header">
+  <div>
+    <h1>Oaklawn <em>Studio</em></h1>
+    <p>Academic horse racing analytics and prediction workspace</p>
+  </div>
+  <nav class="overview-actions" aria-label="Quick actions">
+    <a class="btn btn-primary" href="{{ url_for('race_day_predictions', _anchor='upload-racing-form') }}">{{ icon('upload') }} Upload Racing Form</a>
+    <a class="btn btn-outline" href="{{ url_for('race_day_predictions', job=card.job_id if card else none, _anchor='race-day-card' if card else 'upload-racing-form') }}">{{ icon('spark') }} Generate Predictions</a>
+    <a class="btn btn-outline" href="{{ url_for('results') }}">{{ icon('search') }} Search Database</a>
+    <a class="btn btn-outline" href="{{ url_for('research_prediction_history') }}">{{ icon('clock') }} Review Prediction History</a>
+  </nav>
+</header>
+
+<dl class="overview-metrics" aria-label="Studio totals">
+  {{ metric('Historical races', history.get('races')) }}
+  {{ metric('Historical runners', history.get('runners')) }}
+  {{ metric('Tracks with results', history.get('tracks')) }}
+  {{ metric('Upcoming-card models', trained) }}
+  {{ metric('Imported racing forms', counts.forms) }}
+  {{ metric('Saved prediction reports', counts.reports) }}
+  {{ metric('Evaluated prospective races', counts.evaluated) }}
+</dl>
+
+<div class="overview-grid">
+  <section class="overview-panel overview-next" aria-labelledby="overview-next">
+    <h2 id="overview-next">{{ icon('flag') }} Upcoming race card</h2>
+    {% if card %}
+      {% set eligibility = card.eligibility %}
+      <div class="overview-card-heading">
+        <h3>{{ card.track|track_label }}</h3>
+        <time datetime="{{ card.race_date }}">{{ card.race_date }}</time>
+      </div>
+      <dl class="overview-card-facts">
+        <div><dt>Races</dt><dd>{{ card.races }}</dd></div>
+        <div><dt>Published runners</dt><dd>{{ card.horses }}</dd></div>
+      </dl>
+      <div class="overview-card-readiness">
+        <strong>{{ models[eligibility.recommended] if eligibility and eligibility.recommended else recommended_model }}</strong>
+        {% if eligibility and eligibility.recommended %}<span class="pill pill-green">Ready to generate</span>
+        {% else %}<span class="pill pill-amber">Review card</span>{% endif %}
+      </div>
+      <a class="btn btn-primary" href="{{ url_for('race_day_predictions', job=card.job_id) }}">Open Predictions {{ icon('arrow') }}</a>
+    {% else %}
+      <p>Upload an upcoming card to check prediction readiness.</p>
+      <a class="btn btn-primary" href="{{ url_for('race_day_predictions', _anchor='upload-racing-form') }}">Upload Racing Form</a>
+    {% endif %}
+  </section>
+
+  <section class="overview-panel" aria-labelledby="overview-activity">
+    <h2 id="overview-activity">{{ icon('clock') }} Recent activity</h2>
+    <div class="overview-activity">
+      <h3>Imports</h3>
+      {% if recent %}<ul>{% for job in recent %}
+        <li><a href="{{ url_for('racing_form_job', job_id=job.job_id) }}">{{ job.original_name }}</a><time>{{ (job.saved_utc or job.created_utc)[:10] }}</time></li>
+      {% endfor %}</ul>{% else %}<p>No recent imports.</p>{% endif %}
+      <h3>Prediction reports</h3>
+      {% if reports %}<ul>{% for item in reports %}
+        {% set href = url_for('race_day_predictions', academic=item.id) if item.kind == 'prospective' else
+          url_for('race_day_predictions', record=item.id) if item.kind == 'baseline' else
+          url_for('racing_form_predictions', record=item.id) %}
+        <li><a href="{{ href }}">{{ item.record.track|track_label }} · {{ item.record.race_date }}</a></li>
+      {% endfor %}</ul>{% else %}<p>No saved prediction reports.</p>{% endif %}
+      <h3>Evaluations</h3>
+      {% if evaluations %}<ul>{% for item in evaluations %}
+        <li><a href="{{ url_for('race_day_predictions', academic=item.id, race=item.number) }}">{{ item.track|track_label }} · Race {{ item.number }}</a><time>{{ item.date }}</time></li>
+      {% endfor %}</ul>{% else %}<p>No completed evaluations.</p>{% endif %}
+    </div>
+  </section>
+
+  <section class="overview-panel" aria-labelledby="overview-model">
+    <h2 id="overview-model">{{ icon('brain') }} Recommended model</h2>
+    <h3 class="overview-model-name">{{ recommended_model }}</h3>
+    {% if validation %}
+      <p>Equibase historical validation · {{ '{:,}'.format(validation.races) }} races</p>
+      <dl class="overview-model-metrics">
+        {% for label, value in [('Winner accuracy', validation.top_pick_accuracy), ('Top-two coverage', validation.top2_coverage), ('Top-three coverage', validation.top3_coverage)] %}
+          <div><dt>{{ label }}</dt><dd>{{ '%.1f%%'|format(value * 100) }}</dd></div>
+        {% endfor %}
+      </dl>
+      <a class="text-link" href="{{ url_for('models') }}">Compare models {{ icon('arrow') }}</a>
+    {% else %}
+      <p>Saved validation metrics are unavailable.</p><a class="text-link" href="{{ url_for('models') }}">Open Model Lab</a>
+    {% endif %}
+  </section>
+</div>
+{% endblock %}

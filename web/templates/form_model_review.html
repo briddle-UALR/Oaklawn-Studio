@@ -1,0 +1,85 @@
+{% extends 'base.html' %}
+{% block page_label %}Model compatibility{% endblock %}
+{% block title %}Racing-form model compatibility{% endblock %}
+{% block content %}
+<div class="page-heading"><div>
+  <h1>Model <em>compatibility</em></h1>
+  <p>{{ job.original_name }}{% if review %} · {{ review.track|track_label }} · {{ review.date }}{% endif %}</p>
+</div><a class="btn btn-outline" href="{{ url_for('racing_form_job', job_id=job.job_id) }}">Back to import</a></div>
+
+{% if error %}
+<section class="notice" role="alert"><div><strong>Review blocked</strong><p>{{ error }}</p></div></section>
+{% else %}
+{% if review.pdf %}
+<section class="notice" id="pdf-scoring-block"><svg class="ico" aria-hidden="true"><use href="#i-shield"/></svg>
+  <div><strong>PDF scoring blocked for the models below</strong><p>{{ review.block }} DRF predictive accuracy remains unverified.</p>
+  <a class="text-link" href="{{ url_for('race_day_predictions', job=job.job_id) }}">Check reduced-model experimental eligibility</a></div>
+</section>
+{% endif %}
+{% for warning in review.warnings %}<p class="notice" role="status">{{ warning }}</p>{% endfor %}
+
+<section class="panel" id="race-eligibility">
+  <div class="panel-heading"><div><h2>Race-by-race compatibility</h2>
+    <p class="panel-sub">{% if review.pdf %}Published programs provide field features, including printed scratches and also-eligibles. Separately confirmed actual starters would define the retrospective probability field.{% else %}Equibase features use the original active printed field. Actual-starter probabilities use the archived starter group after its identities pass the research checks.{% endif %}</p>
+  </div></div>
+  <div class="table-scroll"><table class="review-table stack-sm model-review-races">
+    <thead><tr><th scope="col">Race</th><th scope="col">Recommendation</th><th scope="col">Eligibility</th><th scope="col">Missing inputs</th></tr></thead>
+    <tbody>
+    {% for row in review.rows %}<tr id="model-race-{{ row.number }}">
+      <th scope="row">Race {{ row.number }}{% if row.published %}<span class="cell-sub">{{ row.published }} {{ 'published programs' if review.pdf else 'active printed runners' }}</span>{% endif %}</th>
+      <td data-label="Recommendation">
+        {% if review.pdf %}
+          {% if row.candidate %}<strong>{{ review.labels[row.candidate] }}</strong><span class="cell-sub">Research candidate only</span>{% else %}<span class="dim">No compatible recommendation</span>{% endif %}
+        {% else %}
+          {% if row.printed_model %}<a class="text-link" href="{{ url_for('racing_form_predictions', job=job.job_id, number=row.number, field='printed', model=row.printed_model) }}">{{ review.labels[row.printed_model] }} · Printed field</a>{% endif %}
+          {% if row.starter_model %}<span class="cell-sub"><a class="text-link" href="{{ url_for('racing_form_predictions', job=job.job_id, number=row.number, field='starters', model=row.starter_model) }}">{{ review.labels[row.starter_model] }} · Actual starters ({{ row.actual }})</a></span>{% endif %}
+          {% if not row.eligible %}<span class="dim">No compatible recommendation</span>{% endif %}
+        {% endif %}
+      </td>
+      <td data-label="Eligibility">
+        <span class="pill {{ 'pill-green' if row.eligible else 'pill-amber' }}">{{ 'Eligible historical XML' if row.eligible else 'Blocked' }}</span>
+        <span class="cell-sub">{{ row.reason }}</span>
+        {% if row.starter_reason %}<span class="cell-sub">Actual starters blocked. {{ row.starter_reason }}</span>{% endif %}
+        {% if review.pdf and row.published and not row.audit_known %}<span class="cell-sub">Joint missingness has not been audited for this original.</span>{% endif %}
+      </td>
+      <td data-label="Missing inputs">
+        {% for item in row.unsupported %}<p class="form-missing"><strong>Unsupported combination{% if item.program %} · program {{ item.program }}{% endif %}</strong><br>{{ item.fields|join(' and ') }}</p>{% endfor %}
+        {% if row.missing %}<details><summary>{{ row.missing|length }} affected feature{{ '' if row.missing|length == 1 else 's' }}</summary>
+          <ul class="gate-reasons">{% for field in row.missing %}<li>{{ field.label }} · {{ field.count }} runner{{ '' if field.count == 1 else 's' }}</li>{% endfor %}</ul>
+        </details>{% elif row.published %}<span class="dim">All inputs present</span>{% else %}<span class="dim">Unavailable</span>{% endif %}
+      </td>
+    </tr>{% endfor %}
+    </tbody>
+  </table></div>
+</section>
+
+{% if review.pdf %}
+<section class="panel" id="historical-drf-validation">
+  <div class="panel-heading"><div><h2>Historical DRF validation</h2>
+    <p class="panel-sub">Save the card and import the result chart as a separate document. Studio matches by track, date and race, then checks starters and identity. Program-and-name matches need independent review before they can supply outcome labels.</p>
+  </div><a class="btn btn-outline btn-small" href="{{ url_for('collector') }}">Import separate results</a></div>
+  <div class="table-scroll"><table class="review-table stack-sm"><thead><tr><th scope="col">Race</th><th scope="col">Outcome evidence</th><th scope="col">Result imports</th></tr></thead>
+  <tbody>{% for number, result in review.results.items() %}<tr><th scope="row">Race {{ number }}</th>
+    <td data-label="Outcome evidence">{{ result.status }}
+      {% if result.starters is defined %}<span class="cell-sub">{{ result.starters }} chart starters · {{ result.provisional }} provisional identity matches · {{ result.unaccounted }} published programs unaccounted for</span>{% endif %}
+      {% if result.unmatched %}<span class="cell-sub">{{ result.unmatched }} chart starters unmatched</span>{% endif %}</td>
+    <td data-label="Result imports">{% for id in result.jobs or () %}<a class="text-link" href="{{ url_for('racing_form_job', job_id=id) }}">Import #{{ id }}</a> {% else %}<span class="dim">—</span>{% endfor %}</td>
+  </tr>{% endfor %}</tbody></table></div>
+</section>
+{% endif %}
+
+{% if review.models %}
+<section class="panel" id="model-metrics">
+  <div class="panel-heading"><div><h2>Equibase development performance</h2><p class="panel-sub">May–October 2023 validation. Winner accuracy is the share of races in which the highest-ranked horse won.</p></div></div>
+  <div class="table-scroll"><table class="review-table stack-sm"><thead><tr><th scope="col">Model</th><th scope="col">Winner accuracy</th><th scope="col">Race log loss</th><th scope="col">Required inputs</th></tr></thead>
+    <tbody>{% for model in review.models %}<tr>
+      <th scope="row">{{ model.name }}<span class="cell-sub">{{ model.role }}</span></th>
+      <td data-label="Winner accuracy">{{ '%.2f%%'|format(model.metrics.top_pick_accuracy * 100) }}</td>
+      <td data-label="Race log loss">{{ '%.4f'|format(model.metrics.race_log_loss) }}</td>
+      <td data-label="Required inputs"><details><summary>{{ model.columns|length }} ordered features</summary><p>{{ model.columns|join(', ')|replace('_', ' ') }}</p></details></td>
+    </tr>{% endfor %}</tbody>
+  </table></div>
+</section>
+{% endif %}
+{% endif %}
+{% endblock %}

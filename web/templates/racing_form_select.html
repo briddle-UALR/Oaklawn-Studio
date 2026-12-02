@@ -1,0 +1,62 @@
+{% extends 'base.html' %}
+{% block page_label %}Horse history{% endblock %}
+{% block title %}Choose File Shown{% endblock %}
+{# Phase 2D F1: choose which imported file's record is shown for one race slot, document class and program number.
+   Steps: review (both records, before and after, history) -> confirm. Nothing is changed or deleted: the choice is a
+   new, attributed, time-stamped record, and the earlier choice and every version stay in the history. #}
+{% block content %}
+{% set s = state.slot if state else none %}
+{% set names = {} %}{% if state %}{% for c in state.candidates %}{% set _ = names.update({c.root: c.original_name}) %}{% endfor %}{% endif %}
+<div class="page-heading"><div><span class="kicker">IMPORTED RACING FORM / RACE SLOT / CHOOSE THE FILE SHOWN</span><h1>Show this file's record</h1>
+<p>{% if s %}{{ s.track|track_label }} · {{ s.race_date }} · race {{ s.race_number }} · {{ 'pre-race card' if s.document_class == 'PRE_RACE_CARD' else 'result chart' }} · program {{ s.program_number or '—' }}. {% endif %}{% if review %}Check the choice below. Nothing is saved until you confirm.{% else %}Choose which imported file's record search and Horse History show for this race slot. Both records stay stored, unchanged.{% endif %}</p></div>
+<div class="status-stack"><span class="status-badge status-dev">Development import</span><span class="pill pill-amber">NOT TRAINING DATA</span></div></div>
+
+{% if error %}<div class="alerts save-error" role="alert"><div class="alert alert-error">{{ error }}</div></div>{% endif %}
+
+{% if not state or blocked %}
+<div class="notice" role="note" data-selection-blocked><svg class="ico"><use href="#i-shield"/></svg><div><strong>No file can be chosen here</strong><p>{{ (blocked.rstrip('.') ~ '.') if blocked else 'This development store has no record versions yet (schema v3), so it cannot record a file choice.' }} Nothing was written.</p></div></div>
+{% if submitted.get('reviewer') or submitted.get('reason') %}<section class="panel" data-attempted><span class="kicker">YOUR ENTRIES, NOT SAVED</span><div class="filters-form">
+  <div class="field reviewer-field"><label for="kept-reviewer">REVIEWER</label><input id="kept-reviewer" value="{{ submitted.get('reviewer', '') }}" readonly></div>
+  <div class="field reviewer-field"><label for="kept-reason">REASON</label><input id="kept-reason" value="{{ submitted.get('reason', '') }}" readonly></div>
+</div><p class="muted-note">Kept so you can copy them into a new choice for this slot.</p></section>{% endif %}
+{% else %}
+{% set before = records.get(state.shown.head) %}{% set after = records.get(state.this.head) %}
+<section class="panel" data-selection-compare><span class="kicker">{{ 'REVIEW THE CHOICE' if review else 'BEFORE AND AFTER' }}</span><h3>{{ state.shown.original_name }} → {{ state.this.original_name }}</h3>
+<div class="table-scroll"><table class="review-table wrap-sm"><thead><tr><th scope="col">FIELD</th><th scope="col">SHOWN NOW (BEFORE)</th><th scope="col">THIS FILE (AFTER)</th></tr></thead><tbody>
+<tr><td data-label="">File</td><td data-label="Shown now"><strong>{{ state.shown.original_name }}</strong></td><td data-label="This file"><strong>{{ state.this.original_name }}</strong></td></tr>
+<tr><td data-label="">File SHA-256</td><td data-label="Shown now"><code>{{ state.shown.file_sha256[:16] }}</code></td><td data-label="This file"><code>{{ state.this.file_sha256[:16] }}</code></td></tr>
+<tr><td data-label="">Import job</td><td data-label="Shown now"><a class="text-link" href="{{ url_for('racing_form_job', job_id=state.shown.job) }}">{{ state.shown.job }}</a></td><td data-label="This file"><a class="text-link" href="{{ url_for('racing_form_job', job_id=state.this.job) }}">{{ state.this.job }}</a></td></tr>
+<tr><td data-label="">Record shown</td><td data-label="Shown now"><a class="text-link" href="{{ url_for('racing_form_entry', entry_id=state.shown.head) }}">{{ state.shown.head }}</a>{% if state.shown.head != state.shown.root %} <span class="dim">(corrected; original {{ state.shown.root }})</span>{% endif %}</td><td data-label="This file"><a class="text-link" href="{{ url_for('racing_form_entry', entry_id=state.this.head) }}">{{ state.this.head }}</a>{% if state.this.head != state.this.root %} <span class="dim">(its latest correction; original {{ state.this.root }})</span>{% endif %}</td></tr>
+<tr><td data-label="">Horse (as printed)</td><td data-label="Shown now">{{ before.horse_name if before else '—' }}</td><td data-label="This file">{{ after.horse_name if after else '—' }}</td></tr>
+<tr><td data-label="">Registration ID</td><td data-label="Shown now">{{ (before.registration_id if before else none) or 'none printed' }}</td><td data-label="This file">{{ (after.registration_id if after else none) or 'none printed' }}</td></tr>
+<tr><td data-label="">Jockey · trainer</td><td data-label="Shown now">{{ (before.jockey_name or '—') if before else '—' }} · {{ (before.trainer_name or '—') if before else '—' }}</td><td data-label="This file">{{ (after.jockey_name or '—') if after else '—' }} · {{ (after.trainer_name or '—') if after else '—' }}</td></tr>
+</tbody></table></div>
+<p class="muted-note">After the confirm, search and Horse History show record {{ state.this.head }} from {{ state.this.original_name }} for this slot; if that file is corrected later, its latest version is shown. Record {{ state.shown.head }} and every version stay stored and in the history. The choice is recorded as a correction of import job {{ state.shown.job }} (the import whose record it replaces), with your name, reason and the time. Records are matched by race slot and program number only, never by horse name.</p>
+</section>
+
+<form method="POST" action="{{ url_for('racing_form_select_save', entry_id=e.entry_id) }}">
+<input type="hidden" name="_csrf" value="{{ csrf_token }}"><input type="hidden" name="base_token" value="{{ token }}"><input type="hidden" name="shown_entry_id" value="{{ shown_entry_id }}">
+{% if review %}
+<section class="panel"><span class="kicker">CONFIRM</span>
+<dl class="stat-list"><div><dt>Reviewer</dt><dd>{{ submitted.reviewer }}</dd></div><div><dt>Reason</dt><dd>{{ submitted.reason }}</dd></div></dl>
+<input type="hidden" name="reviewer" value="{{ submitted.reviewer }}"><input type="hidden" name="reason" value="{{ submitted.reason }}">
+<p class="muted-note">A backup of the development store is made and checked first; if that fails, nothing is saved.</p>
+<div class="status-filter"><button class="btn btn-primary" type="submit" name="action" value="confirm">Confirm and show this file's record <svg class="ico"><use href="#i-arrow"/></svg></button>
+<button class="btn btn-outline" type="submit" name="action" value="edit">Back to edit</button></div>
+</section>
+{% else %}
+<section class="panel"><div class="filters-form">
+  <div class="field reviewer-field"><label for="reviewer">REVIEWER (REQUIRED)</label><input id="reviewer" name="reviewer" value="{{ submitted.get('reviewer', '') }}" maxlength="60" autocomplete="name" placeholder="Your name" required></div>
+  <div class="field reviewer-field"><label for="reason">REASON FOR THE CHOICE (REQUIRED)</label><input id="reason" name="reason" value="{{ submitted.get('reason', '') }}" maxlength="300" placeholder="e.g. this scan is legible; the other is cut off" required></div>
+</div>
+<button class="btn btn-primary full" type="submit" name="action" value="review">Review the choice <svg class="ico"><use href="#i-arrow"/></svg></button>
+<p class="muted-note">Nothing is saved at this step.</p></section>
+{% endif %}
+</form>
+{% endif %}
+
+{% if state and state.history %}<section class="panel"><span class="kicker">FILE CHOICES FOR THIS SLOT</span><h3>{{ state.history|length }} earlier choice{{ '' if state.history|length == 1 else 's' }}</h3>
+<ol class="gate-reasons" data-slot-history>{% for h in state.history %}<li><strong>{{ h.saved_utc[:16]|replace('T', ' ') }} UTC</strong>, {{ h.reviewer }}: {{ names.get(h.chosen_root_entry_id, 'record %d'|format(h.chosen_root_entry_id)) }} chosen over {{ names.get(h.replaces_root_entry_id, 'record %d'|format(h.replaces_root_entry_id)) }}: {{ h.reason }}</li>{% endfor %}</ol>
+</section>{% endif %}
+<p><a class="text-link" href="{{ url_for('racing_form_entry', entry_id=e.entry_id) }}">← Back to the record</a></p>
+{% endblock %}

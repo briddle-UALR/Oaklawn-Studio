@@ -1,0 +1,63 @@
+{% extends 'base.html' %}
+{% block page_label %}Prediction history{% if baselines %}<details class="panel table-details"><summary>Saved morning-line baselines</summary>
+  <ul class="form-records">{% for entry in baselines %}<li><a href="{{ url_for('race_day_predictions', record=entry.id) }}">{{ entry.record.track|track_label }} · {{ entry.record.race_date }}</a></li>{% endfor %}</ul>
+</details>{% endif %}
+{% endblock %}
+{% block title %}Prediction history{% if baselines %}<details class="panel table-details"><summary>Saved morning-line baselines</summary>
+  <ul class="form-records">{% for entry in baselines %}<li><a href="{{ url_for('race_day_predictions', record=entry.id) }}">{{ entry.record.track|track_label }} · {{ entry.record.race_date }}</a></li>{% endfor %}</ul>
+</details>{% endif %}
+{% endblock %}
+{% macro metric_value(key, value) %}{% if key in ('winner', 'top2', 'top3') %}{{ '%.1f%%'|format(value * 100) }}{% else %}{{ '%.4f'|format(value) }}{% endif %}{% endmacro %}
+{% block content %}
+<div class="page-heading"><div><h1>Prediction <em>history</em></h1>
+  <p>Saved rankings and probabilities are immutable. Results are matched from separate imports.</p></div>
+  <a class="btn btn-primary" href="{{ url_for('collector') }}">Import Official Results</a>
+</div>
+<section class="panel filters">
+  <form method="get" class="filters-form history-filters" action="{{ url_for('research_prediction_history') }}">
+    <div class="field"><label for="history-track">Track</label><input id="history-track" name="track" list="history-tracks" value="{{ criteria.track }}" placeholder="All tracks"><datalist id="history-tracks">{% for label in track_suggestions(options.tracks) %}<option value="{{ label }}">{% endfor %}</datalist></div>
+    <div class="field"><label for="history-race">Saved race</label><select id="history-race" name="race"><option value="">All races</option>{% for race in options.races %}<option value="{{ race }}"{% if criteria.race == race %} selected{% endif %}>{{ race.replace(':', ' · ') }}</option>{% endfor %}{% if criteria.race and criteria.race not in options.races %}<option selected>{{ criteria.race }}</option>{% endif %}</select></div>
+    <div class="field"><label for="history-model">Model</label><select id="history-model" name="model"><option value="">All models</option>{% for key, label in models.items() %}<option value="{{ key }}"{% if criteria.model == key %} selected{% endif %}>{{ label }}</option>{% endfor %}</select></div>
+    <div class="field"><label for="history-status">Result status</label><select id="history-status" name="status"><option value="">All statuses</option>{% for status in statuses %}<option{% if criteria.status == status %} selected{% endif %}>{{ status }}</option>{% endfor %}</select></div>
+    <details class="history-more"{% if criteria.from_date or criteria.to_date or criteria.format or criteria.mode or criteria.field %} open{% endif %}><summary>More filters</summary>
+      <div class="history-filters">
+        <div class="field"><label for="history-from">Race date from</label><input id="history-from" type="date" name="from_date" value="{{ criteria.from_date }}"></div>
+        <div class="field"><label for="history-to">Race date to</label><input id="history-to" type="date" name="to_date" value="{{ criteria.to_date }}"></div>
+        <div class="field"><label for="history-format">Document format</label><select id="history-format" name="format"><option value="">All formats</option>{% for format in ('Equibase XML', 'DRF PDF') %}<option{% if criteria.format == format %} selected{% endif %}>{{ format }}</option>{% endfor %}</select></div>
+        <div class="field"><label for="history-mode">Evaluation type</label><select id="history-mode" name="mode"><option value="">All evaluation types</option>{% for key, label in modes.items() %}<option value="{{ key }}"{% if criteria.mode == key %} selected{% endif %}>{{ label }}</option>{% endfor %}</select></div>
+        <div class="field"><label for="history-field">Probability field</label><select id="history-field" name="field"><option value="">All fields</option>{% for key, label in fields.items() %}<option value="{{ key }}"{% if criteria.field == key %} selected{% endif %}>{{ label }}</option>{% endfor %}</select></div>
+      </div>
+    </details>
+    <div class="field-action history-actions"><button class="btn btn-primary" type="submit">Apply filters</button><a class="btn btn-outline" href="{{ url_for('research_prediction_history') }}">Clear filters</a></div>
+  </form>
+</section>
+{% if error %}<section class="notice" role="alert"><p>{{ error }}</p></section>{% endif %}
+{% if summary %}<section class="panel" id="history-summary">
+  <div class="panel-heading"><div><h2>Accuracy on matched results</h2><p class="panel-sub">Each race counts once per model version and probability field. The first completed saved comparison supplies the scores.</p></div></div>
+  <div class="table-scroll"><table class="review-table stack-sm history-table"><thead><tr><th>Model and cohort</th><th>Races</th>{% for label in metrics.values() %}<th>{{ label }}</th>{% endfor %}</tr></thead>
+  <tbody>{% for group in summary %}<tr><th scope="row">{{ models.get(group.arm, group.arm) }}<span class="cell-sub">{{ modes[group.mode] }} · {{ fields[group.field] }} · {{ group.format }} · {{ group.version }}</span></th><td data-label="Races">{{ group.races }}</td>{% for key, label in metrics.items() %}<td data-label="{{ label }}">{{ metric_value(key, group.metrics[key]) }}</td>{% endfor %}</tr>{% endfor %}</tbody>
+  </table></div>
+</section>{% endif %}
+<section class="panel" id="history-records">
+  <div class="panel-heading"><div><h2>Saved predictions</h2>
+    </div></div>
+  {% if rows %}
+  <p class="panel-sub" id="history-count">{{ rows|length }} saved model result{{ '' if rows|length == 1 else 's' }}{% for status, cls in statuses.items() %}{% set count = rows|selectattr('status', 'equalto', status)|list|length %}{% if count %} <span class="pill {{ cls }}">{{ count }} {{ status|lower }}</span>{% endif %}{% endfor %}</p>
+  <div class="table-scroll"><table class="review-table stack-sm history-table"><thead><tr><th>Race</th><th>Model and field</th><th>Status</th><th>Evidence</th></tr></thead><tbody>
+  {% for row in rows %}<tr>
+    <th scope="row">{% if row.race %}{{ row.track|track_label }} · {{ row.race.split(':')[1] }} · Race {{ row.race.split(':')[2] }}{% else %}Unavailable record{% endif %}<span class="cell-sub">Saved {{ row.created[:10] }} UTC</span></th>
+    <td data-label="Model and field">{{ models.get(row.arm, row.arm) or '—' }}{% if row.mode %}<span class="cell-sub">{{ modes.get(row.mode, row.mode) }} · {{ row.format }} · {{ fields.get(row.field, row.field) }}</span>{% endif %}</td>
+    <td data-label="Status"><span class="pill {{ statuses[row.status] }}">{{ row.status }}</span><span class="cell-sub">{{ row.reason }}</span>
+      {% if row.metrics %}<span class="cell-sub">Winner rank coverage · top 1 {{ 'yes' if row.metrics.winner else 'no' }}, top 2 {{ 'yes' if row.metrics.top2 else 'no' }}, top 3 {{ 'yes' if row.metrics.top3 else 'no' }}</span><span class="cell-sub">Log loss {{ metric_value('log_loss', row.metrics.log_loss) }} · Brier {{ metric_value('brier', row.metrics.brier) }}</span>{% endif %}
+    </td>
+    <td data-label="Evidence">{% if row.race %}<a class="text-link" href="{{ url_for('race_day_predictions', academic=row.id, race=row.race_number) if row.mode == 'prospective' else url_for('racing_form_predictions', record=row.id) }}">Saved race report</a>{% endif %}
+      {% if row.result_job %}<span class="cell-sub"><a class="text-link" href="{{ url_for('racing_form_job', job_id=row.result_job) }}">Separate result import #{{ row.result_job }}</a></span>{% endif %}
+      {% if row.status == 'Pending' and not row.result_job %}<span class="cell-sub"><a class="text-link" href="{{ url_for('collector') }}">Import a separate result chart</a></span>{% endif %}
+      {% if row.card_sha256 %}<details><summary>Version and hashes</summary><dl class="stat-list"><div><dt>Version</dt><dd>{{ row.version }}</dd></div><div><dt>Original card</dt><dd><code>{{ row.card_sha256 }}</code></dd></div><div><dt>Model inputs</dt><dd><code>{{ row.input_sha256 or 'Unavailable' }}</code></dd></div>{% if row.result_sha256 %}<div><dt>Result source</dt><dd><code>{{ row.result_sha256 }}</code></dd></div>{% endif %}</dl></details>{% endif %}</td>
+  </tr>{% endfor %}
+  </tbody></table></div>{% else %}<p>No saved predictions match these filters.</p>{% endif %}
+</section>
+{% if baselines %}<details class="panel table-details"><summary>Saved morning-line baselines</summary>
+  <ul class="form-records">{% for entry in baselines %}<li><a href="{{ url_for('race_day_predictions', record=entry.id) }}">{{ entry.record.track|track_label }} · {{ entry.record.race_date }}</a></li>{% endfor %}</ul>
+</details>{% endif %}
+{% endblock %}

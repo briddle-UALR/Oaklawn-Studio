@@ -1,0 +1,3 @@
+# Optional reproducibility dependencies for the earlier TabNet studies and their tests.
+torch==2.14.1
+pytorch-tabnet==4.1.0

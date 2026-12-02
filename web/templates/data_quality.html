@@ -1,0 +1,41 @@
+{% extends 'base.html' %}
+{% block page_label %}Data quality{% endblock %}
+{% block title %}Data Quality{% endblock %}
+{% macro metric(label, value) %}<div class="metric"><div class="metric-label">{{ label }}</div><div class="metric-value">{{ '{:,}'.format(value) if value is not none else '—' }}</div></div>{% endmacro %}
+{% block content %}
+<div class="page-heading"><div><h1>Data <em>quality</em></h1></div>
+  <div class="form-research-actions"><a class="btn btn-primary" href="{{ url_for('research_prediction_history', mode='prospective') }}">Verify Race Results</a>
+    <a class="btn btn-outline" href="{{ url_for('collector') }}#recent-imports">Review Imported Files</a></div>
+</div>
+<section class="metrics quality-metrics" aria-label="Research and import counts">
+  {{ metric('Research races', source.get('races')) }}{{ metric('Research runner records', source.get('runners')) }}
+  {{ metric('Imported racing forms', counts.forms if counts is not none else none) }}
+  {{ metric('Imported result records', counts.results if counts is not none else none) }}
+  {{ metric('Files awaiting review', counts.pending if counts is not none else none) }}
+  {{ metric('Imports with issues', counts.refused if counts is not none else none) }}
+  {{ metric('Missing fields flagged', counts.missing if counts is not none else none) }}
+</section>
+{% if counts is none or counts.pending or counts.missing %}
+<section class="panel"><h2>Needs attention</h2>
+  {% if counts is none %}<p>Import counts could not be read. Open Import Data to check the store.</p>
+  {% else %}{% if counts.pending %}<p>Review the extracted information in pending imports before saving.</p>{% endif %}
+  {% if counts.missing %}<p>Open saved imports to review fields that were missing in the source.</p>{% endif %}{% endif %}
+</section>
+{% endif %}
+<section class="panel"><div class="panel-heading"><div><h2>Dataset integrity</h2><p class="panel-sub">Frozen Equibase research dataset</p></div>
+  {% if research_quality %}<span class="pill {{ 'pill-green' if research_quality.result == 'PASS' else 'pill-amber' }}">{{ 'Checks passed' if research_quality.result == 'PASS' else 'Review checks' }}</span>
+  {% else %}<span class="pill pill-neutral">Check unavailable</span>{% endif %}</div>
+</section>
+<section class="panel"><div class="panel-heading"><div><h2>Trained-model availability</h2><p class="panel-sub">Upload a card to check its fields against a model.</p></div></div>
+  <div class="table-scroll"><table class="review-table stack-sm"><thead><tr><th>Model</th><th>Use</th><th>Status</th></tr></thead><tbody>
+  {% for model in readiness if model.scope != 'Demo' %}<tr><th scope="row">{{ model.name }}</th><td data-label="Use">{{ model.scope }}</td>
+    <td data-label="Status"><span class="pill {{ 'pill-green' if model.ready else 'pill-amber' }}">{{ 'Ready' if model.ready else 'Unavailable' }}</span></td></tr>{% endfor %}
+  <tr><th scope="row">CatBoost 19 and 24</th><td data-label="Use">Saved research</td><td data-label="Status">Archive only</td></tr>
+  </tbody></table></div>
+</section>
+<details class="panel table-details"><summary>Advanced Diagnostics</summary>
+  {% if research_quality %}<dl class="stat-list">{% for title, status in research_quality.checks %}<div><dt>{{ title }}</dt><dd>{{ status }}</dd></div>{% endfor %}</dl>
+  {% elif research_error %}<p>{{ research_error }}</p>{% endif %}
+  <a href="{{ url_for('verification') }}">Independent chart review archive</a>
+</details>
+{% endblock %}

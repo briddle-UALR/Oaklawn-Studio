@@ -1,0 +1,5 @@
+<nav class="status-filter db-tabs" aria-label="Database views">
+  <a class="btn btn-small {{ 'btn-primary' if tab == 'runners' else 'btn-outline' }}" href="{{ url_for('results') }}"><svg class="ico"><use href="#i-flag"/></svg> Race results</a>
+  <a class="btn btn-small {{ 'btn-primary' if tab == 'imported' else 'btn-outline' }}" href="{{ url_for('imported_races') }}"{% if tab == 'imported' %} aria-current="page"{% endif %}><svg class="ico"><use href="#i-file"/></svg> Imported races</a>
+  <a class="btn btn-small {{ 'btn-primary' if tab == 'horses' else 'btn-outline' }}" href="{{ url_for('horse_search') }}"><svg class="ico"><use href="#i-search"/></svg> Horse history</a>
+</nav>

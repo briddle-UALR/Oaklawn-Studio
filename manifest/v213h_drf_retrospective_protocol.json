@@ -1,0 +1,26 @@
+{
+  "protocol_version": "v213h-drf-retrospective-v1",
+  "status": "frozen_before_scoring",
+  "scoring_enabled": false,
+  "study": "local academic retrospective validation",
+  "track": "OP",
+  "race_numbers_per_card": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10],
+  "cards": {
+    "2026-11-27": {"pdf_sha256": "74064c8c534ac2ff624315364a9ec4ebadcd095b6d11d2db58d04032fe2e15d0", "published_programs": 105},
+    "2026-11-28": {"pdf_sha256": "f426821f960abddb51899d1128db4ddc708b34eb7b53a8490c938373f27f92a0", "published_programs": 105}
+  },
+  "import_only_dates": ["2026-12-04"],
+  "model_freeze_sha256": "36bdb806c96b25fda73c76d3f18c664402db0409b733ae8bc602b2eb7ecdc24e",
+  "model_fold": 3,
+  "primary": "catboost_24",
+  "odds_free_comparator": "catboost_19",
+  "selection": "Use CatBoost 24 when every published program has a valid morning line. Use CatBoost 19 for the whole race if only market inputs are unavailable and all shared odds-free inputs are supported. Compare both candidates on identical complete-odds eligible races.",
+  "required_outcome_evidence": "Separately imported official charts for all ten races each day, with exact track/date/race, program, horse identity, full starter and nonstarter/scratch status and one verified winner per evaluated race. Record chart provenance and hash, and independently review tentative program/name identity matches.",
+  "required_authorization": "Document academic-use authorization for the DRF source, paired official results and this exact retrospective evaluation before computing any predictions.",
+  "feature_policy": "Lock original published roster, code, ordered columns and input hashes before result use. Refuse a whole race for unresolved provenance, roster or identity, required inputs missing, missing-feature signatures absent from the selected fold, or numeric values outside the published Equibase development support. Review exclusions without inspecting performance.",
+  "feature_field": "original_published_programs",
+  "probability_field": "complete_verified_actual_starters",
+  "result_isolation": "After freezing all published feature rows, use the separate official chart only to establish the whole starter mask and evaluate the winner. Never recalculate field-relative or market features over actual starters. Never omit a starter, substitute a value or renormalize a previously saved printed-field forecast.",
+  "metrics": ["winner_accuracy", "top2_coverage", "top3_coverage", "race_log_loss", "race_brier"],
+  "metric_weighting": "Equal weight per eligible race. Compare models on identical races and retain a ledger of blocked races. Race Brier is the sum of squared differences between starter probabilities and one-hot winner labels. Resolve ties by program number and suffix."
+}

@@ -1,0 +1,69 @@
+{% extends 'base.html' %}
+{% block page_label %}Imported races{% endblock %}
+{% block title %}Imported races{% endblock %}
+{% block content %}
+{% set tab = 'imported' %}{% include '_database_tabs.html' %}
+<div class="page-heading"><div><h1>Imported <em>races</em></h1><p>Saved development imports matched by track, date and race number.</p></div></div>
+
+<section class="panel filters" id="race-filters">
+  <form class="filters-form" method="GET" action="{{ url_for('imported_races') }}">
+    <fieldset class="filters-form source-field"><legend>SHOW</legend><div class="status-filter">
+      <a class="btn btn-small {{ 'btn-primary' if not kind else 'btn-outline' }}" href="{{ url_for('imported_races', status=status or None) }}">All races ({{ total }})</a>
+      <a class="btn btn-small {{ 'btn-primary' if kind == 'pre-race' else 'btn-outline' }}" href="{{ url_for('imported_races', kind='pre-race', status=status or None) }}">No finishes recorded</a>
+      <a class="btn btn-small {{ 'btn-primary' if kind == 'completed' else 'btn-outline' }}" href="{{ url_for('imported_races', kind='completed', status=status or None) }}">Finishes recorded</a>
+    </div></fieldset>
+    <div class="field"><label for="status">STATUS</label><select id="status" name="status"><option value="">Any status</option>{% for s in statuses %}<option value="{{ s }}" {% if s == status %}selected{% endif %}>{{ s }} ({{ counts[s] }})</option>{% endfor %}</select></div>
+    {% if kind %}<input type="hidden" name="kind" value="{{ kind }}">{% endif %}
+    <div class="field-action"><button class="btn btn-primary" type="submit">Filter</button></div>
+  </form>
+</section>
+
+{% if error %}<section class="notice" id="board-unavailable"><svg class="ico"><use href="#i-shield"/></svg><div><strong>Imports unavailable</strong><p>{{ error }}</p></div></section>
+{% elif not board %}
+<section class="panel empty" id="no-races"><span class="empty-mark">∅</span><strong>{% if total %}No races match these filters{% else %}No imported races yet{% endif %}</strong><p>Upload a race card or a result chart in <a class="text-link" href="{{ url_for('collector') }}">Import Data</a>. A card and its results are matched automatically once both are saved.</p></section>
+{% else %}
+<section class="panel result-panel" id="race-board">
+  <div class="table-scroll wide"><table class="review-table stack-sm"><thead><tr><th>Race</th><th>Status</th><th>Documents</th><th>Horses matched</th><th>Not started / missing</th><th>Prediction</th></tr></thead><tbody>
+  {% for r in board %}<tr>
+    <td data-label="Race"><strong>{{ r.track|track_label }} · {{ r.race_date }} · race {{ r.race_number }}</strong><span class="cell-sub">{{ r.distance or '' }} {{ r.surface or '' }} {{ r.race_type or '' }}</span></td>
+    <td data-label="Status"><span class="status-badge {{ {'Verified': 'status-verified', 'Conflicting records': 'status-conflict', 'Incomplete': 'status-rejected', 'Awaiting results': 'status-reviewed'}.get(r.status, 'status-unverified') }}">{{ r.status }}</span></td>
+    <td data-label="Documents" class="cell-wrap">
+      {% if r.has_card %}<span class="pill pill-neutral">Card · {{ r.card_entries }} entries</span>{% endif %}
+      {% if r.has_chart %}<span class="pill pill-neutral">Results · {{ r.result_entries }} finishes</span>{% endif %}
+      {% if r.conflicts %}<span class="pill pill-red">Recorded conflicts · {{ r.conflicts }}</span>{% endif %}
+      {% for doc in r.documents %}<span class="cell-sub"><a class="text-link" href="{{ url_for('racing_form_job', job_id=doc.job_id) }}">{{ doc.name }}</a>{% if doc.label %} · {{ doc.label }}{% endif %}</span>{% endfor %}
+    </td>
+    <td data-label="Horses matched" class="cell-wrap">{% if r.match %}
+      {{ r.match.verified }} by registration ID<span class="cell-sub">{{ r.match.unverified }} by program number and name (unverified)</span>
+      {% if r.match.pairs %}<details><summary>Matched horses</summary><ul class="gate-reasons">
+        {% for pair in r.match.pairs %}<li>{{ pair.card.horse_name }} · {{ pair.how }}</li>{% endfor %}
+      </ul></details>{% endif %}
+      {% else %}<span class="dim">—</span>{% endif %}</td>
+    <td data-label="Not started / missing" class="cell-wrap">
+      {% if r.scratched %}<span class="cell-sub">{{ r.scratched|length }} listed as scratched</span>{% endif %}
+      {% if r.match %}<span class="cell-sub">{{ r.match.card_only|length }} card entries unmatched</span>
+      <span class="cell-sub">{{ r.unmatched_starters|length }} chart starters unmatched</span>
+      {% elif not r.scratched %}<span class="dim">—</span>{% endif %}
+    </td>
+    <td data-label="Prediction" class="cell-wrap"><a class="pill pill-amber" href="#prediction-readiness">NOT READY</a>
+      {% if r.has_card %}<span class="cell-sub">Earlier-race chart history required</span>
+      {% if r.missing_card %}<span class="cell-sub">Missing card fields · {{ r.missing_card|join(', ') }}</span>{% endif %}
+      {% else %}<span class="cell-sub">Race card required</span>{% endif %}
+    </td>
+  </tr>{% endfor %}
+  </tbody></table></div>
+</section>
+{% endif %}
+
+<details class="panel table-details" id="prediction-readiness"><summary>Archived V2 feature coverage</summary>
+  <p class="panel-sub">Feature estimates for the archived V2 models. For an upcoming card, use <a href="{{ url_for('race_day_predictions') }}">Predictions</a>.</p>
+  {% if readiness.error %}<p class="muted-note">Model feature lists unavailable. {{ readiness.error }}</p>{% else %}
+  <p class="muted-note">Source coverage is an estimate by document type. The required feature pipeline and earlier-race history determine whether an import can be scored.</p>
+  <div class="table-scroll"><table class="guide-table review-table stack-sm"><thead><tr><th>Frozen model</th><th>Inputs</th><th>Potential source coverage</th><th>Features requiring additional sources</th></tr></thead><tbody>
+  {% for m in readiness.models %}<tr><td data-label="Frozen model"><strong>{{ m.model }}</strong></td><td data-label="Inputs">{{ m.features }}</td>
+    <td data-label="Potential source coverage">{% for form, count in m.coverage.items() %}<span class="cell-sub">{{ form }} · {{ count }}</span>{% endfor %}</td>
+    <td data-label="Features requiring additional sources">{% for source, features in m.missing.items() %}<details><summary>{{ features|length }} · {{ source }}</summary><p>{{ features|join(', ') }}</p></details>{% else %}Full source coverage estimated{% endfor %}</td></tr>{% endfor %}
+  </tbody></table></div>
+  {% endif %}
+</details>
+{% endblock %}

@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#0a0f1a">
+  <link rel="icon" href="data:,">
+  <title>{% block title %}Oaklawn Studio{% endblock %} | Oaklawn Studio</title>
+  <link rel="stylesheet" href="{{ url_for('static',filename='style.css') }}">
+  {% block head_extra %}{% endblock %}
+</head>
+<body>
+<svg aria-hidden="true" class="symbols" xmlns="http://www.w3.org/2000/svg">
+  <symbol id="i-grid" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></symbol>
+  <symbol id="i-flag" viewBox="0 0 24 24"><path d="M5 21V4m0 1c5-4 9 4 15-1v11c-6 5-10-3-15 1"/></symbol>
+  <symbol id="i-database" viewBox="0 0 24 24"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14c0 4 18 4 18 0V5M3 12c0 4 18 4 18 0"/></symbol>
+  <symbol id="i-brain" viewBox="0 0 24 24"><path d="M12 18V6m0 0a4 4 0 1 0-7 3 4 4 0 0 0-1 7 4 4 0 0 0 8 1m0-11a4 4 0 1 1 7 3 4 4 0 0 1 1 7 4 4 0 0 1-8 1"/></symbol>
+  <symbol id="i-spark" viewBox="0 0 24 24"><path d="m3 17 6-6 4 4 8-9M15 6h6v6"/></symbol>
+  <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14m-6-6 6 6-6 6"/></symbol>
+  <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 16V3m-5 5 5-5 5 5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></symbol>
+  <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 3v13m-5-5 5 5 5-5M4 18v3h16v-3"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m16 16 5 5"/></symbol>
+  <symbol id="i-shield" viewBox="0 0 24 24"><path d="m12 2 9 4v6c0 5-3 8-9 10-6-2-9-5-9-10V6l9-4Z"/><path d="m8 12 3 3 5-6"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M9 4H5v16h14v-8"/><path d="m8 11 4 4 9-10"/></symbol>
+  <symbol id="i-file" viewBox="0 0 24 24"><path d="M5 2h9l5 5v15H5zM14 2v5h5M8 13h8M8 17h8"/></symbol>
+</svg>
+<a class="skip-link" href="#content">Skip to content</a>
+<div class="shell">
+  <aside class="sidebar" id="sidebar">
+    <a class="brand" href="{{ url_for('dashboard') }}" aria-label="Oaklawn Studio home">
+      <span class="brand-logo">O<span>.</span></span><span class="brand-name">OAKLAWN <small>STUDIO</small></span>
+    </a>
+    {% set sections = [
+         ('overview', 'Overview', 'dashboard', 'i-grid', []),
+         ('import', 'Import Data', 'collector', 'i-upload', []),
+         ('database', 'Race Database', 'results', 'i-flag', [('imported', 'Imported races', 'imported_races'), ('horses', 'Horse history', 'horse_search')]),
+         ('quality', 'Data Quality', 'data_quality', 'i-shield', [('verification', 'Verify charts', 'verification')]),
+         ('lab', 'Model Lab', 'models', 'i-brain', []),
+         ('predict', 'Predictions', 'race_day_predictions', 'i-spark', [('predictions', 'Archived research results', 'predictions'), ('form_predictions', 'Racing-form research', 'racing_form_predictions'), ('prediction_history', 'Prediction history', 'research_prediction_history'), ('ai_demo', 'Research demos', 'ai_demo_research')])] %}
+    {% set nav_section = {'dashboard': 'overview', 'collector': 'import',
+                          'results': 'database', 'imported': 'database', 'horses': 'database', 'quality': 'quality', 'verification': 'quality',
+                          'models': 'lab', 'predictions': 'predict', 'race_day': 'predict', 'form_predictions': 'predict', 'prediction_history': 'predict', 'ai_demo': 'predict'}.get(nav, 'overview') %}
+    {% set primary_nav = {'overview': 'dashboard', 'import': 'collector', 'database': 'results', 'quality': 'quality', 'lab': 'models', 'predict': 'race_day'} %}
+    {% set section = (sections|selectattr(0, 'equalto', nav_section)|first)[1] %}
+    <nav class="navlist" aria-label="Primary navigation">
+      {% for key, title, endpoint, icon, subs in sections %}
+      <a class="nav-item {% if nav_section == key %}active{% endif %}" href="{{ url_for(endpoint) }}"{% if nav == primary_nav[key] %} aria-current="page"{% endif %}><svg class="ico"><use href="#{{ icon }}"/></svg>{{ title }}</a>
+      {% if subs and nav_section == key %}<div class="nav-sub">{% for sub_nav, sub_title, sub_endpoint in subs %}<a class="nav-subitem {% if nav == sub_nav %}active{% endif %}" href="{{ url_for(sub_endpoint) }}"{% if nav == sub_nav %} aria-current="page"{% endif %}>{{ sub_title }}</a>{% endfor %}</div>{% endif %}
+      {% endfor %}
+    </nav>
+  </aside>
+  <main class="main">
+    <header class="topbar{{ ' overview-topbar' if nav == 'dashboard' else '' }}"><button class="mobile-menu" id="menu-toggle" aria-label="Toggle menu" aria-controls="sidebar" aria-expanded="false">☰</button><span class="breadcrumb">{% if nav != 'dashboard' %}{{ section|upper }} <b>/</b> {% endif %}{{ self.page_label() }}</span></header>
+    <div class="workspace{{ ' overview-workspace' if nav == 'dashboard' else '' }}" id="content" tabindex="-1">
+      {% with notifications = get_flashed_messages(with_categories=true) %}
+        {% if notifications %}
+          <div class="alerts" role="status">{% for category, message in notifications %}<div class="alert alert-{{ category }}">{{ message }}<button type="button" onclick="this.parentNode.remove()" aria-label="Dismiss">×</button></div>{% endfor %}</div>
+        {% endif %}
+      {% endwith %}
+      {% block content %}{% endblock %}
+    </div>
+  </main>
+</div>
+<script src="{{ url_for('static', filename='app.js') }}" defer></script>
+</body>
+</html>

@@ -1,0 +1,8 @@
+{# V2.10 unified import workflow: Upload -> Detect format -> Extract -> Validate -> Review -> Save. Pages set `import_step` (1-6). #}
+<ol class="import-steps" aria-label="Import progress">
+  {% for title, hint in (('Upload', 'Choose a file'), ('Detect format', 'PDF, photo, XML, CSV or HTML'), ('Extract', 'Read races and runners'),
+                         ('Validate', 'Flag missing values and duplicates'), ('Review', 'Correct anything wrong'), ('Save', 'Development database, unverified')) %}
+  <li class="{{ 'done' if loop.index < import_step else 'current' if loop.index == import_step else '' }}"{% if loop.index == import_step %} aria-current="step"{% endif %}><b>{{ loop.index }}. {{ title }}</b><span>{{ hint }}</span></li>
+  {% endfor %}
+</ol>
+<p class="import-eligibility">Imported records are <strong>never</strong> used for training automatically. A race becomes eligible for research only after its official chart is matched in <a class="text-link" href="{{ url_for('verification') }}">Verify charts</a> and a named reviewer approves it. Original files are kept unchanged.</p>

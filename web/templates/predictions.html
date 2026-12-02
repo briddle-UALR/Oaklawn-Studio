@@ -1,0 +1,64 @@
+{% extends 'base.html' %}
+{% block page_label %}Predictions{% endblock %}
+{% block title %}Predictions{% endblock %}
+{% macro pct(v) %}{{ '%.1f'|format(v * 100) }}%{% endmacro %}
+{% macro mname(k) %}{{ models_info[k][0] }}{% endmacro %}
+{% block content %}
+<div class="heading-actions"><a class="btn btn-primary" href="{{ url_for('race_day_predictions') }}">Upcoming race day</a><a class="btn btn-outline" href="{{ url_for('racing_form_predictions') }}">Racing-form research</a></div>
+<div class="page-heading"><div><span class="kicker">PREDICTIONS / SAVED RESEARCH RESULTS</span><h1>Race <em>predictions</em></h1><p>Saved predictions from the frozen research models for historical races, with the result revealed separately. Not for wagering.</p></div></div>
+
+<section class="notice quiet" id="prediction-scope"><svg class="ico"><use href="#i-clock"/></svg><div><strong>What these predictions are</strong><p>Historical research predictions for September–October 2023 races, made by models trained only on January–August 2023. Inputs are information printed on the race card or known from earlier races. Chances are shared among the horses that <em>actually started</em> (late scratches removed), so they are post-time figures, not the chances a race-card reader would have seen. They were saved once from the frozen models; nothing is recomputed when you open this page.</p></div></section>
+
+{% if research_error %}
+<section class="notice" id="research-unavailable"><svg class="ico"><use href="#i-shield"/></svg><div><strong>Research predictions unavailable</strong><p>{{ research_error }}</p></div></section>
+{% else %}
+<section class="panel filters" id="race-picker">
+  <form class="filters-form" method="GET" action="{{ url_for('predictions') }}">
+    <div class="field"><label for="track">TRACK</label><input id="track" name="track" list="archive-tracks" value="{{ track|track_label }}"><datalist id="archive-tracks">{% for label in track_suggestions(tracks|map(attribute='code')) %}<option value="{{ label }}">{% endfor %}</datalist></div>
+    <div class="field"><label for="race">RACE</label><select id="race" name="race">{% for r in races %}<option value="{{ r.race_id }}" {% if r.race_id == race_id %}selected{% endif %}>{{ r.label }}</option>{% endfor %}</select></div>
+    <div class="field"><label for="model">MODEL</label><select id="model" name="model">{% for k, m in models_info.items() %}<option value="{{ k }}" {% if k == model %}selected{% endif %}>{{ m[0] }}</option>{% endfor %}</select></div>
+    <div class="field"><label for="compare">COMPARE WITH</label><select id="compare" name="compare">{% for k, m in models_info.items() %}<option value="{{ k }}" {% if k == compare %}selected{% endif %}>{{ m[0] }}</option>{% endfor %}</select></div>
+    <div class="field-action"><button class="btn btn-primary" id="predict-button" type="submit" name="predict" value="1">Show prediction <svg class="ico"><use href="#i-arrow"/></svg></button></div>
+  </form>
+</section>
+
+<section class="panel" id="race-conditions" aria-label="Race conditions">
+  <div class="panel-heading"><div><span class="kicker">RACE CONDITIONS</span><h3>{{ race.track|track_label }} · {{ race.date }} · race {{ race.number }}</h3></div><span class="pill pill-neutral">SEPTEMBER–OCTOBER 2023 · VALIDATION</span></div>
+  <dl class="race-facts"><div><dt>Distance</dt><dd>{{ race.distance }}</dd></div><div><dt>Surface</dt><dd>{{ race.surface }}</dd></div><div><dt>Race type</dt><dd>{{ race.category }}</dd></div><div><dt>Purse</dt><dd>{{ race.purse }}</dd></div><div><dt>On the card</dt><dd>{{ race.field_size }}</dd></div><div><dt>Started</dt><dd>{{ race.starters }}</dd></div></dl>
+</section>
+
+{% if rows %}
+<section class="panel" id="prediction">
+  <div class="panel-heading"><div><span class="kicker">SAVED RESEARCH PREDICTION</span><h3>{{ mname(model) }}{% if compare %} <span class="dim">compared with {{ mname(compare) }}</span>{% endif %}</h3><p class="panel-sub">{{ models_info[model][1] }}{% if not models_info[model][2] %} · uses no odds{% endif %}. Sorted by predicted rank.</p></div>
+  {% if not revealed %}<a class="btn btn-outline" id="reveal-button" href="{{ url_for('predictions', track=track, race=race_id, model=model, compare=compare or model, reveal=1) }}">Reveal actual result</a>{% endif %}</div>
+  <div class="table-scroll wide"><table class="demo-pred prediction-table"><thead><tr><th>Rank</th><th>Horse</th><th>Chance to win</th>{% if compare %}<th>{{ mname(compare) }}</th>{% endif %}<th>Main factors (vs this field)</th><th>Warnings</th>{% if revealed %}<th>Result</th>{% endif %}</tr></thead><tbody>
+  {% for r in rows %}<tr class="{{ 'pred-top' if r.rank == 1 }} {{ 'pred-won' if revealed and r.won }}">
+    <td><strong>{{ r.rank }}</strong></td>
+    <td class="cell-wrap"><strong>#{{ r.program }} {{ r.name }}</strong><span class="cell-sub">{% for k, v in r.essential %}{{ k }} {{ v }}{{ ' · ' if not loop.last }}{% endfor %}</span>
+      <details class="runner-details"><summary>Details</summary>{% for g, items in r.groups %}<div class="runner-group"><b>{{ g }}</b><dl>{% for k, v in items %}<div><dt>{{ k }}</dt><dd>{{ v }}</dd></div>{% endfor %}</dl></div>{% endfor %}</details></td>
+    <td class="prob-cell"><progress class="prob-progress" max="1" value="{{ r.prob }}" aria-label="{{ pct(r.prob) }}"></progress><b>{{ pct(r.prob) }}</b></td>
+    {% if compare %}<td>{{ pct(r.compare_prob) }} <span class="dim">rank {{ r.compare_rank }}</span></td>{% endif %}
+    <td class="reasons cell-wrap">{% if r.up is none %}<span class="dim">No validated explanation for this model</span>{% else %}{% for f in r.up %}<span class="reason-up">+ {{ f }}</span>{% endfor %}{% for f in r.down %}<span class="reason-down">− {{ f }}</span>{% endfor %}{% endif %}</td>
+    <td class="cell-wrap">{% for w in r.warnings %}<span class="pill pill-amber warn-pill">{{ w }}</span>{% else %}<span class="dim">—</span>{% endfor %}</td>
+    {% if revealed %}<td>{% if r.won %}<span class="winner-chip">WON</span>{% else %}<span class="dim">—</span>{% endif %}</td>{% endif %}
+  </tr>{% endfor %}
+  </tbody></table></div>
+  <p class="muted-note">Factors are exact decompositions of the model's score (SHAP values for CatBoost, coefficient × value for logistic regression), shown relative to the other starters; they describe the model, not the cause of the result. Chances in each column add up to 100% over the starters.</p>
+</section>
+{% else %}
+<section class="empty small panel" id="no-prediction"><strong>Choose a race and press Show prediction</strong><p>The result stays hidden until you ask for it.</p></section>
+{% endif %}
+{% endif %}
+
+
+
+<section class="panel" id="other-views">
+  <div class="panel-heading"><div><span class="kicker">EARLIER RESEARCH VIEWS</span><h3>V1 and Hong Kong demonstrations</h3></div></div>
+  <div class="status-filter"><a class="btn btn-small btn-outline" href="{{ url_for('ai_demo_research') }}">V1 test-race predictions (November–December 2023)</a><a class="btn btn-small btn-outline" href="{{ url_for('ai_demo_future') }}">V1 full-history model</a><a class="btn btn-small btn-outline" href="{{ url_for('ai_demo') }}">Hong Kong demonstration</a></div>
+</section>
+
+<details class="panel table-details" id="exports"{% if selected %} open{% endif %}><summary>Saved prediction files</summary>
+  <p class="muted-note">Read-only view of prediction CSV exports saved in <code>output/</code> or <code>models/output/</code>.</p>
+  <div class="dashboard-grid pred-grid"><section class="panel"><div class="panel-heading"><div><span class="kicker">LOCAL FILES</span><h3>Prediction exports</h3></div></div><div class="file-list">{% if exports %}{% for item in exports %}<a class="file-item {{ 'file-active' if selected==item.relative else '' }}" href="{{ url_for('predictions',file=item.relative) }}#exports"><svg class="ico"><use href="#i-file"/></svg><span><b>{{ item.name }}</b><small>{{ item.relative }}</small></span><svg class="ico arrow-ico"><use href="#i-arrow"/></svg></a>{% endfor %}{% else %}<div class="empty small"><span class="empty-mark">∅</span><strong>No prediction CSV exports found</strong><p>Files from <code>output/</code> and <code>models/output/</code> will appear here.</p></div>{% endif %}</div></section><section class="panel"><div class="panel-heading"><div><span class="kicker">FILE PREVIEW</span><h3>{{ selected.split('/')[-1] if selected else 'Choose an export' }}</h3></div>{% if selected %}<a class="btn btn-outline btn-small" href="{{ url_for('predictions_download',file=selected) }}"><svg class="ico"><use href="#i-download"/></svg> Download</a>{% endif %}</div>{% if preview %}<div class="table-scroll"><table><thead><tr>{% for col in headers %}<th>{{ col|replace('_',' ')|upper }}</th>{% endfor %}</tr></thead><tbody>{% for row in preview %}<tr>{% for col in headers %}<td>{{ row.get(col,'') }}</td>{% endfor %}</tr>{% endfor %}</tbody></table></div>{% else %}<div class="empty"><span class="empty-mark">∅</span><strong>No prediction preview available</strong><p>Select a CSV from the list to preview its first 30 rows.</p></div>{% endif %}</section></div>
+</details>
+{% endblock %}

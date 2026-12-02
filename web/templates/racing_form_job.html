@@ -1,0 +1,183 @@
+{% extends 'base.html' %}
+{% block page_label %}Import files{% endblock %}
+{% block title %}Racing Form Import{% endblock %}
+{% macro val(v) %}{% if v is none %}{% elif v is float %}{{ '%g'|format(v) }}{% else %}{{ v }}{% endif %}{% endmacro %}
+{# After a refused save (H1, audit batch A) `submitted` holds that request's values: every input shows what the user typed,
+   not the extracted value. Without it (every GET and every successful save) the output is exactly as before. #}
+{% macro fv(name, v, raw=False) %}{% if submitted and name in submitted %}{{ submitted[name] }}{% elif raw %}{{ v }}{% else %}{{ val(v) }}{% endif %}{% endmacro %}
+{% macro ck(name) %}{% if submitted and submitted.get(name) %} checked{% endif %}{% endmacro %}
+{% macro note(key) %}{% for f in flag_map.get(key, []) %}<span class="flag-note">{{ 'Missing' if f.status == 'UNKNOWN' else 'Check' }}: {{ f.note }}</span>{% endfor %}{% endmacro %}
+{% macro flagcls(key) %}{{ 'is-flagged' if key in flag_map else '' }}{% endmacro %}
+{# Step 4 jump index: an empty anchor just before each flagged input, so following a link (or Tab after it) reaches the field. #}
+{% macro anchor(key) %}{% if key in flag_map %}<span class="flag-anchor" id="flag-{{ key }}"></span>{% endif %}{% endmacro %}
+{# Where a flag's link lands: its own field when the page shows one, otherwise the race, horse or running line that holds it. #}
+{% macro flag_target(key, editable) -%}
+{%- set parts = key.split('-') -%}{%- set field = parts[-1] -%}
+{%- if parts[0] == 'race' -%}
+{%- if editable and (field in ('race_number', 'distance_furlongs', 'surface', 'race_type', 'purse_usd') or (parts[1] == '0' and field in ('track', 'race_date'))) -%}flag-{{ key }}{%- else -%}race-{{ parts[1] }}{%- endif -%}
+{%- elif parts[0] == 'entry' -%}
+{%- if field in ('running_lines', 'workouts') or (editable and field in ('program_number', 'horse_name', 'post_position', 'weight_lbs', 'jockey_name', 'trainer_name', 'morning_line', 'sire', 'dam')) -%}flag-{{ key }}{%- else -%}entry-{{ parts[1] }}-{{ parts[2] }}{%- endif -%}
+{%- elif editable and field in ('past_date', 'past_track', 'past_race_number', 'distance_text', 'speed_figure', 'odds_raw', 'official_finish') -%}flag-{{ key }}
+{%- elif editable -%}line-{{ parts[1] }}-{{ parts[2] }}-{{ parts[3] }}
+{%- else -%}entry-{{ parts[1] }}-{{ parts[2] }}
+{%- endif -%}
+{%- endmacro %}
+{% block content %}
+{% with import_step = 6 if job.status == 'SAVED' else 5 %}{% include '_import_steps.html' %}{% endwith %}
+{% include '_import_tabs.html' %}
+{% set p = job.parsed or {} %}{% set c = job.counts or {} %}
+{% set editable = job.status == 'PREVIEWED' %}
+{% set flags = p.flags or [] %}
+{% set review = flags|selectattr('status', 'equalto', 'NEEDS_REVIEW')|list %}
+{% set missing = flags|selectattr('status', 'equalto', 'UNKNOWN')|list %}
+<div class="page-heading"><div><span class="kicker">RACING FORM IMPORT / JOB {{ job.job_id }}</span><h1>{{ job.original_name }}</h1><p>{% if editable %}Review the extracted information below. Correct anything that is wrong, then press <strong>Save import</strong>. Nothing has been saved yet.{% elif job.status == 'SAVED' %}Imported{% if job.reviewer %}, reviewed by {{ job.reviewer }}{% endif %}. It is now searchable.{% else %}{{ job.message }}{% endif %}</p></div>
+<span class="pill {{ 'pill-green' if job.status == 'SAVED' else 'pill-red' if job.status in ('REJECTED', 'FAILED') else 'pill-amber' }}" data-job-status="{{ job.status }}">{{ job.status }}</span></div>
+{% if model_review_available %}
+<p><a class="btn btn-outline" href="{{ url_for('racing_form_model_review', job_id=job.job_id) }}">Review model compatibility</a></p>
+{% endif %}
+{% if duplicate_original or (job.status == 'SAVED' and job.adapter == 'DRF_PP_PDF_TEXT' and correction_state and correction_state[0]) %}
+<p><a class="btn btn-outline" href="{{ url_for('racing_form_reextract', job_id=duplicate_original.job_id if duplicate_original else job.job_id) }}">Review updated DRF extraction</a></p>
+{% endif %}
+
+{% if job.get('job_kind') == 'CORRECTION' %}<div class="notice quiet" data-correction-job><svg class="ico"><use href="#i-database"/></svg><div><strong>A correction, not an upload</strong><p>This record is a reviewer's correction of <a class="text-link" href="{{ url_for('racing_form_job', job_id=job.corrects_job_id) }}">import job {{ job.corrects_job_id }}</a>, saved as a new version{% if job.reviewer %} by {{ job.reviewer }}{% endif %}. The original version is kept unchanged.</p></div></div>{% endif %}
+{% if legacy_job and editable %}<div class="notice" data-legacy-results><svg class="ico"><use href="#i-shield"/></svg><div><strong>A results file: unverified, development only</strong><p>These finishing positions come from the file as supplied. Saving needs your name, takes a checked backup first, and writes only to the existing development store (schema v5); the older protected results database is never written. Saved results stay <strong>unverified</strong> and are never training data. If another file already has this race, both are kept and search shows the first until a reviewer chooses which file is shown.{% if legacy_destination and not legacy_destination[0] %} <strong>Saving is unavailable:</strong> {{ legacy_destination[1] }}.{% endif %}</p></div></div>{% endif %}
+{% if ocr_job and editable %}<div class="notice"><svg class="ico"><use href="#i-shield"/></svg><div><strong>Read by OCR: check before saving</strong><p>The values below were read from a picture of the page. A confident OCR reading is not proof that a horse-racing value is right, so every uncertain value is highlighted with the reason. Compare highlighted fields with the page, correct or remove anything misread, and enter your name as reviewer. Nothing is guessed: unreadable values stay empty, and running-line finishes are not extracted.</p></div></div>{% endif %}
+{% if other_sources %}<div class="notice quiet"><svg class="ico"><use href="#i-database"/></svg><div><strong>This race already exists in other sources</strong>
+{% for o in other_sources %}<p>Race {{ o.race_number }}: {{ o.runners }} runner record{{ '' if o.runners == 1 else 's' }} in {{ o.sources|join(', ') }}.{% if o.conflicts %} <strong>Conflicting finishes:</strong> {{ o.conflicts|join('; ') }}. Both values are kept; nothing is overwritten.{% else %} Saving adds this file as another source; the existing records are not changed.{% endif %}</p>{% endfor %}</div></div>{% endif %}
+
+<section class="panel"><dl class="stat-list">
+  <div><dt>Detected provider</dt><dd>{{ job.provider|replace('_',' ') }}</dd></div>
+  {% if doc is defined and job.job_kind != 'CORRECTION' %}<div><dt>Document type</dt><dd><a class="text-link" href="#document-type">{{ doc.display }}</a></dd></div>{% endif %}
+  <div><dt>Parser</dt><dd>{{ job.adapter or 'none (not extracted)' }}</dd></div>
+  {% if p %}<div><dt>Track / date</dt><dd>{{ p.track|track_label }} · {{ p.race_date }}</dd></div>
+  <div><dt>Completeness</dt><dd><span class="pill {{ 'pill-green' if p.completeness == 'COMPLETE' else 'pill-amber' }}">{{ p.completeness }}</span></dd></div>
+  <div><dt>Races / horses</dt><dd data-count="horses">{{ c.get('races', 0) }} / {{ c.get('horses', 0) }}</dd></div>
+  <div><dt>Running lines / workouts</dt><dd data-count="pp">{{ c.get('pp_lines', 0) }} / {{ c.get('workouts', 0) }}</dd></div>
+  <div><dt>Results</dt><dd>{{ c.get('results', 0) }}</dd></div>{% endif %}
+  {% if p %}<div><dt>{{ 'Saved as' if job.status == 'SAVED' else 'Destination if saved' }}</dt><dd><span class="status-badge status-dev">Development import</span> <span class="dim">unverified</span></dd></div>{% endif %}
+
+</dl>
+{% if p %}<div class="review-summary">
+  <div class="{{ 'warn' if review else 'good' }}"><strong data-count="review">{{ review|length }}</strong><span>value{{ '' if review|length == 1 else 's' }} to check (uncertain reading)</span></div>
+  <div class="{{ 'warn' if missing else 'good' }}"><strong data-count="missing">{{ missing|length }}</strong><span>missing (not readable, left empty)</span></div>
+  <div><strong>{{ job.corrections|length }}</strong><span>correction{{ '' if job.corrections|length == 1 else 's' }} made in review</span></div>
+</div>{% endif %}
+{% if job.warnings %}<p class="muted-note"><strong>Warnings</strong></p><ul class="gate-reasons">{% for w in job.warnings %}<li>{{ w }}</li>{% endfor %}</ul>{% endif %}
+{% if review or missing %}<details class="flag-index" open><summary><strong>Fields to check ({{ review|length + missing|length }})</strong> <span class="dim">{{ 'Select one to jump to it. Each note is also shown beside its field.' if p.races else 'Each note is listed here.' }}</span></summary>
+<nav aria-label="Fields to check"><ol class="flag-jump">{% for f in review + missing %}<li class="{{ 'is-missing' if f.status == 'UNKNOWN' else 'is-check' }}">{% if f.key and p.races %}<a class="text-link" href="#{{ flag_target(f.key, editable) }}">{% endif %}<strong>{{ 'Missing' if f.status == 'UNKNOWN' else 'Check' }}</strong> {{ f.record }} · {{ f.field|replace('_',' ') }}{% if f.key and p.races %}</a>{% endif %}: {{ f.raw_value if f.raw_value is not none else '(missing)' }} → {{ f.status|replace('_',' ')|lower }} ({{ f.note }})</li>{% endfor %}</ol></nav></details>{% endif %}
+{% if job.corrections %}<p class="muted-note"><strong>Corrections made in review{% if job.reviewer %} by {{ job.reviewer }}{% endif %}</strong></p><ul class="gate-reasons">{% for f in job.corrections %}<li>{{ f.record }} · {{ f.field|replace('_',' ') }}: {{ f.raw_value or '(empty)' }} → {{ f.new_value or '(empty)' }}</li>{% endfor %}</ul>{% endif %}
+</section>
+
+{# Batch B: a link only when /original can serve the file (PDF and photos, the Phase 2B rule); CSV, XML and ZIP originals
+   are described from their stored bytes (original_kind), with the file name and SHA-256 for provenance. #}{% if original_media and p %}<section class="panel"><span class="kicker">{{ 'ORIGINAL PAGE' if original_servable else 'ORIGINAL FILE' }}</span>
+{% if original_media in ('png', 'jpeg') %}<details{% if editable %} open{% endif %}><summary class="muted-note">Show the uploaded page beside the extracted values</summary><div class="source-preview"><img src="{{ url_for('racing_form_original', job_id=job.job_id) }}" alt="Uploaded racing form page" loading="lazy"></div></details>
+{% elif original_media == 'pdf' and original_servable %}<p class="muted-note"><a class="text-link" href="{{ url_for('racing_form_original', job_id=job.job_id) }}" target="_blank" rel="noopener">Open the uploaded PDF</a> to compare it with the extracted values.</p>{% else %}<p class="muted-note">{{ {'text': 'The uploaded CSV file', 'xml': 'The uploaded XML file', 'zip': 'The uploaded ZIP file (holding the one file read here)'}.get(original_kind, 'The uploaded file') }} <code>{{ job.original_name }}</code> (SHA-256 <code>{{ job.file_sha256[:12] }}…</code>) is kept unchanged in the import store. Only PDFs and photos open in the browser here.</p>{% endif %}
+</section>{% endif %}
+
+{% if p and p.races %}
+{% if save_error %}<div class="alerts save-error" role="alert"><div class="alert alert-error">{{ save_error }}</div></div>{% endif %}<form method="POST" action="{{ url_for('racing_form_save', job_id=job.job_id) }}">
+<input type="hidden" name="_csrf" value="{{ csrf_token }}">
+{% if editable %}<section class="panel"><div class="filters-form">
+  <div class="field {{ flagcls('race-0-track') }}"><label for="race-0-track">TRACK</label>{{ anchor('race-0-track') }}<input id="race-0-track" name="race-0-track" value="{{ fv('race-0-track', p.track, raw=True) }}" maxlength="4">{{ note('race-0-track') }}</div>
+  <div class="field {{ flagcls('race-0-race_date') }}"><label for="race-0-race_date">RACE DATE</label>{{ anchor('race-0-race_date') }}<input id="race-0-race_date" name="race-0-race_date" value="{{ fv('race-0-race_date', p.race_date, raw=True) }}" maxlength="10">{{ note('race-0-race_date') }}</div>
+</div></section>{% endif %}
+{% for r in p.races %}{% set i = loop.index0 %}
+<section class="panel result-panel" id="race-{{ i }}"><div class="panel-heading"><div><span class="kicker">RACE {{ r.race_number }}</span><h3>{{ r.race_type or 'Race type not stated' }}{% if r.distance_text %} · {{ r.distance_text }}{% endif %}{% if r.post_time_raw %} &middot; Post {{ r.post_time_raw }}{% endif %}</h3>{% if r.extra %}<p class="panel-sub">{% for k, v in r.extra.items() %}{{ k|replace('_',' ') }}: {{ v }}{% if not loop.last %} · {% endif %}{% endfor %}</p>{% endif %}{% if r.conditions %}<p class="panel-sub">{{ r.conditions if job.adapter == 'DRF_PP_PDF_TEXT' else r.conditions[:300] }}</p>{% endif %}</div></div>
+{% if editable %}<div class="filters-form">
+  <div class="field {{ flagcls('race-%d-race_number'|format(i)) }}"><label for="race-{{ i }}-race_number">RACE NUMBER</label>{{ anchor('race-%d-race_number'|format(i)) }}<input id="race-{{ i }}-race_number" aria-label="Race number, race {{ i + 1 }}" name="race-{{ i }}-race_number" value="{{ fv('race-%d-race_number'|format(i), r.race_number) }}" maxlength="2">{{ note('race-%d-race_number'|format(i)) }}</div>
+  <div class="field {{ flagcls('race-%d-distance_furlongs'|format(i)) }}"><label for="race-{{ i }}-distance_furlongs">DISTANCE (FURLONGS)</label>{{ anchor('race-%d-distance_furlongs'|format(i)) }}<input id="race-{{ i }}-distance_furlongs" aria-label="Distance (furlongs), race {{ i + 1 }}" name="race-{{ i }}-distance_furlongs" value="{{ fv('race-%d-distance_furlongs'|format(i), r.distance_furlongs) }}" maxlength="6">{{ note('race-%d-distance_furlongs'|format(i)) }}</div>
+  <div class="field {{ flagcls('race-%d-surface'|format(i)) }}"><label for="race-{{ i }}-surface">SURFACE</label>{{ anchor('race-%d-surface'|format(i)) }}<input id="race-{{ i }}-surface" aria-label="Surface, race {{ i + 1 }}" name="race-{{ i }}-surface" value="{{ fv('race-%d-surface'|format(i), r.surface) }}" maxlength="12" placeholder="Dirt, Turf or Synthetic">{{ note('race-%d-surface'|format(i)) }}</div>
+  <div class="field {{ flagcls('race-%d-race_type'|format(i)) }}"><label for="race-{{ i }}-race_type">RACE TYPE</label>{{ anchor('race-%d-race_type'|format(i)) }}<input id="race-{{ i }}-race_type" aria-label="Race type, race {{ i + 1 }}" name="race-{{ i }}-race_type" value="{{ fv('race-%d-race_type'|format(i), r.race_type) }}" maxlength="60">{{ note('race-%d-race_type'|format(i)) }}</div>
+  <div class="field {{ flagcls('race-%d-purse_usd'|format(i)) }}"><label for="race-{{ i }}-purse_usd">PURSE (USD)</label>{{ anchor('race-%d-purse_usd'|format(i)) }}<input id="race-{{ i }}-purse_usd" aria-label="Purse (USD), race {{ i + 1 }}" name="race-{{ i }}-purse_usd" value="{{ fv('race-%d-purse_usd'|format(i), r.purse_usd) }}" maxlength="9">{{ note('race-%d-purse_usd'|format(i)) }}</div>
+</div>{% else %}<p class="panel-sub">Distance {{ val(r.distance_furlongs) or '—' }} f · {{ r.surface or 'surface unknown' }} · purse {{ val(r.purse_usd) or '—' }}</p>{% endif %}
+<div class="table-scroll wide"><table class="review-table stack-sm"><thead><tr><th>PGM</th><th>HORSE</th><th>IDENTITY</th><th>PP</th><th>WGT</th><th>JOCKEY</th><th>TRAINER</th><th>M/L</th><th>SIRE / DAM</th><th>LINES</th><th>WORKS</th>{% if job.document_class == 'RESULT_CHART' %}<th>FINISH</th>{% endif %}</tr></thead><tbody>
+{% for e in r.entries %}{% set j = loop.index0 %}{% set ek = 'entry-%d-%d-'|format(i, j) %}<tr id="entry-{{ i }}-{{ j }}">
+{% if editable %}
+<td class="{{ flagcls(ek ~ 'program_number') }}" data-label="PGM">{{ anchor(ek ~ 'program_number') }}<input aria-label="PGM, {{ e.horse_name }}" name="{{ ek }}program_number" value="{{ fv(ek ~ 'program_number', e.program_number) }}" size="3" maxlength="4">{{ note(ek ~ 'program_number') }}</td>
+<td class="{{ flagcls(ek ~ 'horse_name') }}" data-label="Horse">{{ anchor(ek ~ 'horse_name') }}<input aria-label="Horse, {{ e.horse_name }}" name="{{ ek }}horse_name" value="{{ fv(ek ~ 'horse_name', e.horse_name, raw=True) }}" maxlength="60">{{ note(ek ~ 'horse_name') }}</td>
+{% else %}<td data-label="PGM">{{ e.program_number or '—' }}</td><td data-label="Horse"><strong>{{ e.horse_name }}</strong></td>{% endif %}
+<td data-label="Identity">{% if e.registration_id %}<code>{{ e.registration_id }}</code> <span class="dim">from file</span>{% else %}<span class="dim">source-scoped</span>{% endif %}{% if e.scratch_indicator == 'NON_RUNNER' %} <span class="pill">SCRATCHED</span>{% endif %}</td>
+{% if editable %}
+<td class="{{ flagcls(ek ~ 'post_position') }}" data-label="PP">{{ anchor(ek ~ 'post_position') }}<input aria-label="PP, {{ e.horse_name }}" name="{{ ek }}post_position" value="{{ fv(ek ~ 'post_position', e.post_position) }}" size="2" maxlength="2">{{ note(ek ~ 'post_position') }}</td>
+<td class="{{ flagcls(ek ~ 'weight_lbs') }}" data-label="WGT">{{ anchor(ek ~ 'weight_lbs') }}<input aria-label="WGT, {{ e.horse_name }}" name="{{ ek }}weight_lbs" value="{{ fv(ek ~ 'weight_lbs', e.weight_lbs) }}" size="3" maxlength="5">{{ note(ek ~ 'weight_lbs') }}</td>
+<td class="{{ flagcls(ek ~ 'jockey_name') }}" data-label="Jockey">{{ anchor(ek ~ 'jockey_name') }}<input aria-label="Jockey, {{ e.horse_name }}" name="{{ ek }}jockey_name" value="{{ fv(ek ~ 'jockey_name', e.jockey_name) }}" maxlength="60">{{ note(ek ~ 'jockey_name') }}</td>
+<td class="{{ flagcls(ek ~ 'trainer_name') }}" data-label="Trainer">{{ anchor(ek ~ 'trainer_name') }}<input aria-label="Trainer, {{ e.horse_name }}" name="{{ ek }}trainer_name" value="{{ fv(ek ~ 'trainer_name', e.trainer_name) }}" maxlength="60">{{ note(ek ~ 'trainer_name') }}</td>
+<td class="{{ flagcls(ek ~ 'morning_line') }}" data-label="M/L">{{ anchor(ek ~ 'morning_line') }}<input aria-label="M/L, {{ e.horse_name }}" name="{{ ek }}morning_line" value="{{ fv(ek ~ 'morning_line', e.morning_line) }}" size="4" maxlength="7">{{ note(ek ~ 'morning_line') }}</td>
+<td class="{{ flagcls(ek ~ 'sire') }} {{ flagcls(ek ~ 'dam') }}" data-label="Sire / dam">{{ anchor(ek ~ 'sire') }}<input name="{{ ek }}sire" value="{{ fv(ek ~ 'sire', e.sire) }}" maxlength="60" aria-label="Sire, {{ e.horse_name }}">{{ anchor(ek ~ 'dam') }}<input name="{{ ek }}dam" value="{{ fv(ek ~ 'dam', e.dam) }}" maxlength="60" aria-label="Dam, {{ e.horse_name }}">{{ note(ek ~ 'sire') }}{{ note(ek ~ 'dam') }}</td>
+{% else %}<td data-label="PP">{{ val(e.post_position) or '—' }}</td><td data-label="WGT">{{ val(e.weight_lbs) or '—' }}</td><td data-label="Jockey">{{ e.jockey_name or '—' }}</td><td data-label="Trainer">{{ e.trainer_name or '—' }}</td><td data-label="M/L">{{ e.morning_line or '—' }}</td><td data-label="Sire / dam">{{ e.sire or '—' }} / {{ e.dam or '—' }}</td>{% endif %}
+<td data-label="Lines">{{ anchor(ek ~ 'running_lines') }}{{ e.pp_lines|length }}{{ note(ek ~ 'running_lines') }}</td><td data-label="Works">{{ anchor(ek ~ 'workouts') }}{{ e.workouts|length }}{{ note(ek ~ 'workouts') }}</td>
+{% if job.document_class == 'RESULT_CHART' %}<td data-label="Finish">{% if e.result %}{{ e.result.finish_position or '—' }}{% if e.result.dq_flag %} <span class="pill pill-amber">DQ</span>{% endif %}{% else %}<span class="dim">non-runner</span>{% endif %}</td>{% endif %}
+</tr>{% endfor %}
+</tbody></table></div>
+{% for e in r.entries %}{% set j = loop.index0 %}{% if e.pp_lines or e.workouts %}
+<details class="horse-lines"{% if editable and (e.pp_lines|length) %} open{% endif %}><summary class="muted-note"><strong>{{ e.horse_name }}</strong>: {{ e.pp_lines|length }} running line{{ '' if e.pp_lines|length == 1 else 's' }} (past races, before {{ p.race_date }}), {{ e.workouts|length }} workout{{ '' if e.workouts|length == 1 else 's' }}</summary>
+{% if e.extra is mapping and e.extra.get('lifetime_printed') %}<p class="panel-sub">DRF Beyer Speed Figures are shown in the running lines. TimeformUS pace is listed separately.</p><dl class="stat-list">{% for key, label in (('lifetime_printed', 'Lifetime record'), ('jockey_current_printed', 'Jockey statistics'), ('trainer_current_printed', 'Trainer statistics'), ('trainer_splits_printed', 'Trainer splits and jockey/trainer statistics'), ('timeformus_early_pace', 'TimeformUS early pace'), ('timeformus_late_pace', 'TimeformUS late pace')) %}{% if key in e.extra %}<div><dt>{{ label }}</dt><dd>{{ e.extra[key] }}</dd></div>{% endif %}{% endfor %}</dl>{% endif %}
+{% if e.pp_lines %}<div class="table-scroll wide"><table class="review-table stack-sm"><thead><tr><th>DATE</th><th>TRACK</th><th>RACE</th><th>DIST</th><th>COND</th><th>SPEED FIG</th><th>ODDS</th><th>FINISH</th>{% if editable %}<th>REMOVE</th>{% endif %}</tr></thead><tbody>
+{% for l in e.pp_lines %}{% set lk = 'line-%d-%d-%d-'|format(i, j, loop.index0) %}<tr id="line-{{ i }}-{{ j }}-{{ loop.index0 }}">
+{% if editable %}
+<td class="{{ flagcls(lk ~ 'past_date') }}" data-label="Date">{{ anchor(lk ~ 'past_date') }}<input aria-label="Date, {{ e.horse_name }} running line {{ loop.index }}" name="{{ lk }}past_date" value="{{ fv(lk ~ 'past_date', l.past_date, raw=True) }}" maxlength="10" size="10">{{ note(lk ~ 'past_date') }}</td>
+<td class="{{ flagcls(lk ~ 'past_track') }}" data-label="Track">{{ anchor(lk ~ 'past_track') }}<input aria-label="Track, {{ e.horse_name }} running line {{ loop.index }}" name="{{ lk }}past_track" value="{{ fv(lk ~ 'past_track', l.past_track) }}" maxlength="4" size="4">{{ note(lk ~ 'past_track') }}</td>
+<td class="{{ flagcls(lk ~ 'past_race_number') }}" data-label="Race">{{ anchor(lk ~ 'past_race_number') }}<input aria-label="Race, {{ e.horse_name }} running line {{ loop.index }}" name="{{ lk }}past_race_number" value="{{ fv(lk ~ 'past_race_number', l.past_race_number) }}" maxlength="2" size="2">{{ note(lk ~ 'past_race_number') }}</td>
+<td class="{{ flagcls(lk ~ 'distance_text') }}" data-label="Dist">{{ anchor(lk ~ 'distance_text') }}<input aria-label="Dist, {{ e.horse_name }} running line {{ loop.index }}" name="{{ lk }}distance_text" value="{{ fv(lk ~ 'distance_text', l.distance_text) }}" maxlength="12" size="5">{{ note(lk ~ 'distance_text') }}</td>
+<td data-label="Cond">{{ l.track_condition or '—' }}</td>
+<td class="{{ flagcls(lk ~ 'speed_figure') }}" data-label="Speed fig">{{ anchor(lk ~ 'speed_figure') }}<input aria-label="Speed fig, {{ e.horse_name }} running line {{ loop.index }}" name="{{ lk }}speed_figure" value="{{ fv(lk ~ 'speed_figure', l.speed_figure) }}" maxlength="3" size="3">{{ note(lk ~ 'speed_figure') }}</td>
+<td class="{{ flagcls(lk ~ 'odds_raw') }}" data-label="Odds">{{ anchor(lk ~ 'odds_raw') }}<input aria-label="Odds, {{ e.horse_name }} running line {{ loop.index }}" name="{{ lk }}odds_raw" value="{{ fv(lk ~ 'odds_raw', l.odds_raw) }}" maxlength="8" size="6">{{ note(lk ~ 'odds_raw') }}</td>
+<td class="{{ flagcls(lk ~ 'official_finish') }}" data-label="Finish">{{ anchor(lk ~ 'official_finish') }}<input aria-label="Finish, {{ e.horse_name }} running line {{ loop.index }}" name="{{ lk }}official_finish" value="{{ fv(lk ~ 'official_finish', l.official_finish) }}" maxlength="2" size="2" placeholder="?">{{ note(lk ~ 'official_finish') }}</td>
+<td data-label="Remove"><label class="dim"><input type="checkbox" name="{{ lk }}remove" value="1"{{ ck(lk ~ 'remove') }}> misread</label></td>
+{% else %}<td data-label="Date">{{ l.past_date }}</td><td data-label="Track">{{ l.past_track or '—' }}</td><td data-label="Race">{{ l.past_race_number or '—' }}</td><td data-label="Dist">{{ l.distance_text or '—' }}</td><td data-label="Cond">{{ l.track_condition or '—' }}</td><td data-label="Speed fig">{{ (l|printed_speed) if l.speed_figure is not none else '—' }}</td><td data-label="Odds">{{ l.odds_raw or '—' }}</td><td data-label="Finish">{% if l.official_finish is not none %}{{ l.official_finish }}{% else %}<span class="dim">not extracted</span>{% endif %}</td>{% endif %}
+</tr>{% endfor %}</tbody></table></div>{% endif %}
+{% if e.workouts %}<div class="table-scroll"><table class="review-table stack-sm"><thead><tr><th>WORK DATE</th><th>TRACK</th><th>DIST</th><th>TIME (RAW)</th><th>TYPE</th><th>RANK</th>{% if editable %}<th>REMOVE</th>{% endif %}</tr></thead><tbody>
+{% for w in e.workouts %}<tr><td data-label="Work date">{{ w.work_date }}</td><td data-label="Track">{{ w.work_track or '—' }}</td><td data-label="Dist">{{ w.distance_text or '—' }}</td><td data-label="Time (raw)">{{ w.timing_raw or '—' }}</td><td data-label="Type">{{ w.workout_type or '—' }}</td><td data-label="Rank">{{ w.ranking or '—' }}</td>{% if editable %}<td data-label="Remove"><label class="dim"><input type="checkbox" name="work-{{ i }}-{{ j }}-{{ loop.index0 }}-remove" value="1"{{ ck('work-%d-%d-%d-remove'|format(i, j, loop.index0)) }}> misread</label></td>{% endif %}</tr>{% endfor %}
+</tbody></table></div>{% endif %}
+</details>
+{% endif %}{% endfor %}
+</section>
+{% endfor %}
+{% if editable %}<section class="panel">
+  <div class="field reviewer-field"><label for="reviewer">REVIEWER{% if ocr_job %} (REQUIRED FOR OCR){% elif legacy_job %} (REQUIRED FOR RESULTS FILES){% endif %}</label><input id="reviewer" name="reviewer"{% if submitted %} value="{{ submitted.get('reviewer', '') }}"{% endif %} maxlength="60" autocomplete="name" placeholder="Your name"{% if ocr_job or legacy_job %} required{% endif %}></div>
+  <button class="btn btn-primary full" type="submit">Save import <svg class="ico"><use href="#i-arrow"/></svg></button><p class="muted-note">Saved in one step: either everything is written or nothing is. The original file is kept, every correction is recorded next to the value it replaced (with the reviewer's name), fields you leave flagged stay marked for review, and the same file can never be imported twice.</p></section>{% endif %}
+</form>
+{% endif %}
+
+{% if doc is defined and job.job_kind != 'CORRECTION' %}
+<section class="panel" id="document-type" aria-labelledby="document-type-heading">
+  <div class="panel-heading"><div><h3 id="document-type-heading">Document classification</h3>
+    <p class="panel-sub">Automatic classification · {{ doc_labels[doc.auto_label] }}</p></div>
+    <span class="pill pill-neutral">{{ doc.display }}</span>
+  </div>
+  {% if doc.evidence %}<ul class="gate-reasons">{% for item in doc.evidence %}<li>{{ item }}</li>{% endfor %}</ul>{% endif %}
+  {% if doc.manual %}
+  <p class="muted-note">{{ doc_labels[doc.manual.manual_label] }} recorded by {{ doc.manual.reviewer }} on {{ doc.manual.created_utc[:10] }} (UTC).{% if doc.manual.reason %} {{ doc.manual.reason }}{% endif %}{% if not doc.manual_applied %} The current extraction requires a new review.{% endif %}</p>
+  {% endif %}
+  {% if doc.error %}<p class="muted-note">{{ doc.error }}</p>{% endif %}
+  {% if doc.allowed %}
+  <details><summary>Correct document type</summary>
+    <p class="muted-note">This records a classification review. To edit extracted values, use the import review.</p>
+    <form class="filters-form" method="post" action="{{ url_for('racing_form_classify', job_id=job.job_id) }}">
+      <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+      <div class="field"><label for="classification-type">Document type</label><select id="classification-type" name="document_type" required>
+        {% for label in doc.allowed %}<option value="{{ label }}"{% if label == doc.label %} selected{% endif %}>{{ doc_labels[label] }}</option>{% endfor %}
+      </select></div>
+      <div class="field"><label for="classification-reviewer">Reviewer name</label><input id="classification-reviewer" name="classification_reviewer" maxlength="60" required></div>
+      <div class="field"><label for="classification-reason">Reason (optional)</label><input id="classification-reason" name="reason" maxlength="300"></div>
+      <div class="field-action"><button class="btn btn-primary" type="submit">Save classification</button></div>
+    </form>
+  </details>
+  {% endif %}
+</section>
+{% endif %}
+
+{% if job.status == 'SAVED' and p %}<section class="panel"><div class="status-filter">
+  {% if job.adapter in ('DRF_PP_PDF_TEXT', 'EQUIBASE_PP_XML') %}<a class="btn btn-primary" href="{{ url_for('race_day_predictions', job=job.job_id) }}">Open in Predictions</a>{% endif %}
+<a class="btn btn-outline btn-small" href="{{ url_for('imported_races') }}">Imported races</a>
+<a class="btn btn-primary btn-small" href="{{ url_for('results', source='all', track=p.track, race_date=p.race_date, to_date=p.race_date, search=1) }}"><svg class="ico"><use href="#i-search"/></svg> Show in race results</a>
+{% if p.races and p.races[0].entries %}<a class="btn btn-outline btn-small" href="{{ url_for('horse_search', q=p.races[0].entries[0].horse_name) }}">Find {{ p.races[0].entries[0].horse_name }} in Horse History</a>{% endif %}
+</div></section>{% endif %}
+{% if job.status == 'SAVED' and job.get('job_kind', 'IMPORT') == 'IMPORT' and p %}{% set cl = {'distance_furlongs': 'distance', 'surface': 'surface', 'race_type': 'race type', 'purse_usd': 'purse', 'horse_name': 'horse', 'post_position': 'PP', 'weight_lbs': 'weight', 'jockey_name': 'jockey', 'trainer_name': 'trainer', 'morning_line': 'M/L', 'sire': 'sire', 'dam': 'dam'} %}<section class="panel" data-corrections><span class="kicker">CORRECTIONS</span>
+{% if corrections %}<p class="muted-note">This import has {{ corrections|length }} correction{{ '' if corrections|length == 1 else 's' }}. The values above are the version first saved; the <strong>current version</strong> is shown on the correction page and in search.</p>
+<ol class="gate-reasons">{% for c in corrections %}<li><strong>{{ c.created_utc[:16]|replace('T', ' ') }} UTC</strong>, {{ c.reviewer }}: {{ c.reason }}{% if c.kind == 'SELECTION' %} <span class="dim">(file choice for a race slot: {{ c.message|replace('slot selection: ', '') }})</span>{% endif %}{% if c.changes %} ({% for d in c.changes %}{{ d.record }} {{ cl.get(d.field, d.field) }} {{ d.old if d.old is not none else '(empty)' }} → {{ d.new if d.new is not none else '(empty)' }}{% if not loop.last %}; {% endif %}{% endfor %}){% endif %}</li>{% endfor %}</ol>
+{% else %}<p class="muted-note">No corrections. If something was saved wrongly, correct it as a new version: this version stays in the history.</p>{% endif %}
+{% if correction_state and correction_state[0] %}<a class="btn btn-outline btn-small" href="{{ url_for('racing_form_correct', job_id=job.job_id) }}">{{ 'View or correct the current version' if corrections else 'Correct saved information' }}</a>{% elif correction_state %}<p class="muted-note">{{ correction_state[1] }}</p>{% endif %}
+</section>{% endif %}
+<p><a class="text-link" href="{{ url_for('collector') }}">← Back to Import files</a></p>
+{% endblock %}

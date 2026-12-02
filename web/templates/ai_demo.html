@@ -1,0 +1,108 @@
+{% extends 'base.html' %}
+{% block page_label %}AI Prediction Demo{% endblock %}
+{% block title %}AI Prediction Demo{% endblock %}
+{% block content %}
+<div class="demo-page">
+<div class="page-heading"><div><span class="kicker">ACADEMIC AI DEMONSTRATION / INACTIVE MODEL / READ-ONLY</span><h1>Historical Hong Kong Racing — <em>Academic AI Demonstration</em></h1><p>Pick a historical race, press <b>Predict</b>, and the saved model estimates each runner's chance of winning from information known <b>before</b> the race. Then reveal what actually happened.</p></div><span class="pill pill-amber">NOT AN OAKLAWN MODEL</span></div>
+{% include '_demo_tabs.html' %}
+
+<section class="notice quiet demo-disclaimer"><svg class="ico"><use href="#i-shield"/></svg><div><strong>Please read: what this demo is, and is not</strong>
+  <ul class="demo-list">
+    <li><b>Not an Oaklawn-trained model.</b> It learned from public-domain (CC0) Hong Kong races, 1997–2005, not Oaklawn or any North American track.</li>
+    <li><b>Not a live betting system.</b> It scores historical races only; nothing here is advice to wager.</li>
+    <li><b>Historical source dates are obscured</b> by the dataset's publisher; their order is real, the calendar dates are not.</li>
+    <li><b>Predictions are probabilities, not guarantees.</b> A 25% favourite still loses three times out of four.</li>
+  </ul></div></section>
+
+{% if error %}
+<section class="panel"><div class="empty"><span class="empty-mark">!</span><strong>The AI demo is unavailable</strong><p>{{ error }}</p><p class="muted-note">Nothing was guessed: the page shows predictions only from the saved model after its SHA-256 has been checked. The rest of Oaklawn Studio is unaffected.</p></div></section>
+{% else %}
+
+{# ---- 1. choose a race ---- #}
+<section class="panel">
+  <div class="panel-heading"><div><span class="kicker">STEP 1 · CHOOSE A RACE</span><h3>Pick one of {{ races|length }} historical validation races</h3><p class="panel-sub">These races were used to choose the model, not to train it. The held-out <b>test</b> results below come from different races, scored once.</p></div></div>
+  <form method="GET" action="{{ url_for('ai_demo') }}" class="control-row demo-picker">
+    <label class="field"><span>Race</span>
+      <select name="race" aria-label="Historical race">
+        {% for d, group in races|groupby('race_date') %}<optgroup label="{{ d }} (source date, obscured)">{% for r in group %}<option value="{{ r.race_id }}" {% if r.race_id == race_id %}selected{% endif %}>{{ 'Sha Tin' if r.track == 'ST' else 'Happy Valley' }} race {{ r.race_number }} · {{ r.runners }} runners</option>{% endfor %}</optgroup>{% endfor %}
+      </select></label>
+    <button class="btn btn-outline" type="submit">Show race</button>
+  </form>
+</section>
+
+{# ---- 2. the race card (pre-race information only) ---- #}
+{% set first = card[0] %}
+<section class="panel">
+  <div class="panel-heading"><div><span class="kicker">STEP 2 · THE RACE CARD (PRE-RACE INFORMATION ONLY)</span><h3>{{ 'Sha Tin' if first.track == 'ST' else 'Happy Valley' }} · race {{ first.race_number }} · {{ first.race_date }}</h3>
+    <p class="panel-sub">{{ '%.0f'|format(first.distance_furlongs * 201.168) }} m · {{ 'turf' if first.is_turf == 1 else 'all-weather' }} · class {{ '%g'|format(first.race_class) }} · {{ card|length }} runners · race ID {{ race_id }}</p></div>
+    <form method="GET" action="{{ url_for('ai_demo') }}"><input type="hidden" name="race" value="{{ race_id }}"><input type="hidden" name="predict" value="1"><button class="btn btn-primary" type="submit" id="predict-button">Predict <svg class="ico"><use href="#i-arrow"/></svg></button></form></div>
+  <div class="table-scroll"><table class="demo-card"><thead><tr><th>No.</th><th>Horse (source ID)</th><th>Stall</th><th>Rating</th><th>Age</th><th>Carried (lb)</th><th>Avg finish, last 3</th><th>Career win rate</th><th>Jockey win rate</th><th>Days since last run</th></tr></thead><tbody>
+  {% for r in card %}<tr><td>{{ r.program_number }}</td><td><code>{{ r.horse_key }}</code></td><td>{{ '%g'|format(r.post_position) }}</td><td>{{ '%g'|format(r.horse_rating) }}</td><td>{{ '%g'|format(r.horse_age) }}</td><td>{{ '%g'|format(r.actual_weight) }}</td>
+    <td>{{ '%.1f'|format(r.avg_finish_last_3) if r.avg_finish_last_3 == r.avg_finish_last_3 else 'first run' }}</td>
+    <td>{{ '%.0f%%'|format(100 * r.career_win_pct) if r.career_win_pct == r.career_win_pct else '—' }}</td>
+    <td>{{ '%.0f%%'|format(100 * r.jockey_win_pct) if r.jockey_win_pct == r.jockey_win_pct else '—' }}</td>
+    <td>{{ '%g'|format(r.days_since_last) if r.days_since_last == r.days_since_last else '—' }}</td></tr>{% endfor %}
+  </tbody></table></div>
+  <p class="muted-note">The finishing order is not on this page until you ask for it. The model never sees it.</p>
+</section>
+
+{# ---- 3. prediction ---- #}
+{% if prediction %}
+{% set top = prediction[0] %}
+<section class="panel demo-result" id="prediction">
+  <div class="panel-heading"><div><span class="kicker">STEP 3 · THE MODEL'S PREDICTION</span><h3>Predicted winner: No. {{ top.program_number }} <code>{{ top.horse_key }}</code> — {{ '%.1f'|format(100 * top.probability) }}%</h3>
+    <p class="panel-sub">Computed just now by the saved logistic-regression model. The win chances add up to 100% across the {{ prediction|length }} runners.</p></div>
+    {% if not revealed %}<form method="GET" action="{{ url_for('ai_demo') }}#prediction"><input type="hidden" name="race" value="{{ race_id }}"><input type="hidden" name="predict" value="1"><input type="hidden" name="reveal" value="1"><button class="btn btn-outline" type="submit" id="reveal-button">Reveal actual result</button></form>{% endif %}</div>
+  {% if revealed %}{% set winner = prediction|selectattr('won', 'equalto', 1)|first %}
+  <div class="alert {{ 'alert-success' if top.won == 1 else 'alert-warning' }} demo-verdict">{% if top.won == 1 %}The model's top pick <b>won</b>.{% else %}The model's top pick finished <b>{{ top.finish_position }}</b>. The winner was No. {{ winner.program_number }}, ranked <b>{{ winner.rank }}</b> by the model with {{ '%.1f'|format(100 * winner.probability) }}%.{% endif %} Revealing the result did not change any prediction.</div>{% endif %}
+  <div class="table-scroll"><table class="demo-pred"><thead><tr><th>Rank</th><th>No.</th><th>Horse</th><th class="prob-head">Win chance</th><th>Why (largest factors)</th>{% if revealed %}<th>Actual finish</th>{% endif %}</tr></thead><tbody>
+  {% for p in prediction %}<tr class="{{ 'pred-top' if p.rank == 1 else '' }}{{ ' pred-won' if revealed and p.won == 1 else '' }}">
+    <td>{{ p.rank }}</td><td>{{ p.program_number }}</td><td><code>{{ p.horse_key }}</code>{% if p.rank == 1 %} <span class="pill pill-green">PICK</span>{% endif %}</td>
+    <td class="prob-cell"><progress class="progress-track prob-progress" max="1000" value="{{ (1000 * p.probability / top.probability)|round|int }}" aria-hidden="true"></progress><b>{{ '%.1f'|format(100 * p.probability) }}%</b></td>
+    <td class="reasons">{% for t in p.reasons_up %}<span class="reason-up">▲ {{ t }}</span>{% endfor %}{% for t in p.reasons_down %}<span class="reason-down">▼ {{ t }}</span>{% endfor %}</td>
+    {% if revealed %}<td>{% if p.won == 1 %}<span class="winner-chip">1st · WON</span>{% else %}{{ p.finish_position }}{% endif %}</td>{% endif %}</tr>{% endfor %}
+  </tbody></table></div>
+  <p class="muted-note">"Why" shows the features that pushed this runner's score up (▲) or down (▼) the most, compared with an average runner. They describe the model's reasoning, not proven causes. Some can look backwards: "earlier wins" carries a small negative weight because win <i>rate</i> and recent form already count those wins (overlapping features), so a horse with few wins can get a small boost from it.</p>
+</section>
+{% endif %}
+
+{# ---- 4. how good is it? (saved held-out results) ---- #}
+<section class="panel">
+  <div class="panel-heading"><div><span class="kicker">HOW GOOD IS IT? · SAVED HELD-OUT TEST RESULTS</span><h3>{{ perf.test_races }} unseen test races, scored once</h3><p class="panel-sub">Figures read from the frozen experiment's <code>test_metrics.json</code>; nothing on this page recomputes them. Brackets are 95% intervals. Model files: <code>{{ perf.artifacts.experiment }}</code> on dataset <code>{{ perf.artifacts.dataset }}</code> ({{ perf.artifacts.source }}).</p></div></div>
+  <div class="metrics demo-metrics">
+    <div class="metric"><span class="metric-label">Logistic regression (chosen)</span><span class="metric-value">{{ '%.1f'|format(100 * perf.final.accuracy) }}%</span><span class="metric-foot">winners picked [{{ '%.1f'|format(100 * perf.final.accuracy_ci[0]) }}–{{ '%.1f'|format(100 * perf.final.accuracy_ci[1]) }}%] · race log loss {{ '%.3f'|format(perf.final.log_loss) }}</span></div>
+    {% if perf.tabnet %}<div class="metric"><span class="metric-label">TabNet (deep learning)</span><span class="metric-value">{{ '%.1f'|format(100 * perf.tabnet.accuracy) }}%</span><span class="metric-foot">winners picked [{{ '%.1f'|format(100 * perf.tabnet.accuracy_ci[0]) }}–{{ '%.1f'|format(100 * perf.tabnet.accuracy_ci[1]) }}%] · race log loss {{ '%.3f'|format(perf.tabnet.log_loss) }}</span></div>{% endif %}
+    <div class="metric"><span class="metric-label">Random guess</span><span class="metric-value">{{ '%.1f'|format(100 * perf.random_accuracy) }}%</span><span class="metric-foot">expected winners picked · uniform log loss {{ '%.3f'|format(perf.uniform_log_loss) }}</span></div>
+  </div>
+  {% if perf.tabnet and perf.final.accuracy > perf.tabnet.accuracy and perf.final.log_loss < perf.tabnet.log_loss %}
+  <p class="demo-callout"><b>The simpler model won.</b> On races neither model had seen, logistic regression picked more winners and gave better-calibrated probabilities (lower log loss) than TabNet. With 26 tidy numeric features, a linear model was enough, and the extra flexibility of TabNet did not pay off.</p>
+  {% endif %}
+</section>
+
+{# ---- 5. explanations for students ---- #}
+<div class="dashboard-grid demo-explain">
+  <section class="panel"><div class="panel-heading"><div><span class="kicker">IN PLAIN WORDS</span><h3>How the AI works</h3></div></div>
+    <dl class="detail-list demo-faq">
+      <dt>What did it learn?</dt><dd>From {{ perf.train_races }} earlier races, which pre-race facts tend to come before a win. It turns them into one score per runner.</dd>
+      <dt>What does it look at?</dt><dd>26 facts known before the start: recent finishing positions, wins so far, jockey and trainer records, official rating, stall, weight, age, distance, surface, class and field size.</dd>
+      <dt>How do race probabilities work?</dt><dd>Each runner's score is converted so the whole field adds up to 100%. Exactly one horse wins, so the chances are shared within the race.</dd>
+      <dt>What does 22.7% accuracy mean?</dt><dd>Its top pick won about 1 race in {{ (1 / perf.final.accuracy)|round|int }}. A random pick would win about 1 in {{ (1 / perf.random_accuracy)|round|int }}. Better than chance, far from certain.</dd>
+      <dt>Why no future information?</dt><dd>Every feature uses only races run on <b>earlier dates</b>. Using the race's own result, final odds or later races would make the model look brilliant in testing and useless in real life ("data leakage").</dd>
+      <dt>Why the simpler model?</dt><dd>The final model was chosen on separate validation races, before the test races were opened, by its log loss. Logistic regression did better there, and on the test races too.</dd>
+    </dl></section>
+  <section class="panel"><div class="panel-heading"><div><span class="kicker">WHAT THE SAVED MODEL WEIGHS MOST</span><h3>Largest learned weights</h3><p class="panel-sub">Standardised coefficients of the saved model: how strongly one typical step in a feature moves the score.</p></div></div>
+    <ul class="stat-list demo-weights">{% for w in insights %}<li><span>{{ w.feature }}</span><b class="{{ 'good' if w.weight > 0 else 'warn' }}">{{ w.direction }} the chance ({{ '%+.2f'|format(w.weight) }})</b></li>{% endfor %}</ul>
+    <p class="muted-note">For finish positions, lower is better, so a negative weight on "average finish" means good recent finishes raise the chance.</p></section>
+</div>
+
+{% if example %}
+<section class="panel">
+  <div class="panel-heading"><div><span class="kicker">SAVED HELD-OUT EXAMPLE · PRECOMPUTED, NOT RECALCULATED</span><h3>Test race {{ example.race_id }} ({{ 'Sha Tin' if example.track == 'ST' else 'Happy Valley' }}, {{ example.race_date }})</h3><p class="panel-sub">Read from the experiment's saved <code>test_predictions.csv</code>, chosen by a fixed rule (the first race with the most common field size), not as a best case.</p></div></div>
+  <div class="table-scroll"><table><thead><tr><th>Rank</th><th>No.</th><th>Horse</th><th>Win chance</th><th>Actual finish</th></tr></thead><tbody>
+  {% for r in example.runners %}<tr class="{{ 'pred-top' if r.rank == 1 else '' }}"><td>{{ r.rank }}</td><td>{{ r.program_number }}</td><td><code>{{ r.horse_key }}</code></td><td>{{ '%.1f'|format(100 * r.probability) }}%</td><td>{{ r.finish_position }}</td></tr>{% endfor %}
+  </tbody></table></div>
+</section>
+{% endif %}
+{% endif %}
+</div>
+{% endblock %}

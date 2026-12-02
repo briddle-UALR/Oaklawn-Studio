@@ -1,0 +1,48 @@
+{% extends 'base.html' %}
+{% block page_label %}Horse history{% endblock %}
+{% block title %}Horse History{% endblock %}
+{% block content %}
+<div class="page-heading"><div><span class="kicker">HISTORICAL RACING DATABASE / READ ONLY</span><h1>Horse <em>history</em></h1><p>Search the Equibase 2023 dataset by horse name, part of a name, or exact registration ID.</p></div></div>
+{% include '_database_tabs.html' %}
+<div class="panel filters"><form action="{{ url_for('horse_search') }}" method="GET" class="filters-form" role="search">
+  <div class="field"><label for="q">HORSE NAME OR REGISTRATION ID</label><input id="q" name="q" placeholder="e.g. Sweetie or 90000005" value="{{ q }}" maxlength="90" autocomplete="off"></div>
+  <div class="field-action"><button class="btn btn-primary" type="submit"><svg class="ico"><use href="#i-search"/></svg> Search</button></div>
+  <div class="field-action"><a class="btn btn-outline" href="{{ url_for('horse_search') }}">Clear</a></div>
+</form></div>
+<div class="notice quiet"><svg class="ico"><use href="#i-shield"/></svg><div><strong>One horse = one registration ID</strong><p>Records are never joined by name. Horses that share a name, IDs printed with more than one name, workout-only IDs and chart entries without an ID stay separate and are flagged. Everything here is opened read-only and nothing is approved for training.</p></div></div>
+{% if not available %}
+<div class="panel"><div class="empty small"><strong>Equibase database not found</strong><p>data/equibase_2023.sqlite3 is missing, so there is nothing to search.</p></div></div>
+{% elif not submitted %}
+<div class="panel"><div class="empty small"><span class="empty-mark">⌕</span><strong>No search yet</strong><p>Type a name or registration ID and press Search. Results appear here.</p></div></div>
+{% else %}
+<div class="panel result-panel"><div class="panel-heading"><div><span class="kicker">MATCHING IDENTITIES</span><h3>{{ '{:,}'.format(found.total) }} match{{ '' if found.total == 1 else 'es' }}{% if found.query %} for “{{ found.query }}”{% endif %}</h3>{% if found.message %}<p class="panel-sub">{{ found.message }}</p>{% endif %}</div></div>
+{% if found['items'] %}<div class="table-scroll"><table><thead><tr><th>HORSE</th><th>REGISTRATION ID</th><th>FOALED</th><th>SEX</th><th>CHART RACES</th><th>PP LINES</th><th>WORKOUTS</th><th>IDENTITY</th><th></th></tr></thead><tbody>
+{% for h in found['items'] %}{% if h.kind == 'HORSE' %}
+<tr><td><strong>{{ h.name or '(name not recorded)' }}</strong>{% if h.other_names %}<br><span class="dim">also printed as: {{ h.other_names|join(', ') }}</span>{% endif %}</td>
+<td><code>{{ h.registration_id }}</code>{% if h.exact_id %} <span class="pill pill-green">EXACT ID</span>{% endif %}</td>
+<td>{{ h.foaling_year or '—' }}</td><td>{{ h.sex or '—' }}</td><td>{{ h.charts }}</td><td>{{ h.pp_lines }}</td><td>{{ h.workouts }}</td>
+<td>{% for code, why in h.flags %}<span class="pill {{ 'pill-red' if code == 'MULTIPLE_NAMES' else 'pill-amber' }}" title="{{ why }}">{{ code|replace('_',' ') }}</span> {% else %}<span class="pill pill-green">SINGLE ID</span>{% endfor %}</td>
+<td><a class="btn btn-outline btn-small" href="{{ url_for('horse_profile', registration_id=h.registration_id) }}">Open profile →</a></td></tr>
+{% else %}
+<tr><td><strong>{{ h.name }}</strong><br><span class="dim">{{ h.race_key }} · {{ h.runner_status|replace('_',' ') }}</span></td><td><span class="dim">none</span></td><td>{{ h.foaling_year or '—' }}</td><td>{{ h.sex or '—' }}</td><td>1</td><td>—</td><td>—</td>
+<td>{% for code, why in h.flags %}<span class="pill pill-red" title="{{ why }}">{{ code|replace('_',' ') }}</span>{% endfor %}</td>
+<td><a class="btn btn-outline btn-small" href="{{ url_for('horse_unresolved', race_key=h.race_key, entry_key=h.entry_key) }}">Open entry →</a></td></tr>
+{% endif %}{% endfor %}
+</tbody></table></div>
+<div class="pager"><span>Page {{ found.page }} of {{ found.last_page }}</span><div>{% if found.page > 1 %}<a class="btn btn-outline btn-small" href="{{ url_for('horse_search', q=found.query, page=found.page-1) }}">Previous</a>{% endif %}{% if found.page < found.last_page %}<a class="btn btn-outline btn-small" href="{{ url_for('horse_search', q=found.query, page=found.page+1) }}">Next →</a>{% endif %}</div></div>
+{% else %}<div class="empty small"><span class="empty-mark">∅</span><strong>No matching horses</strong><p>{{ found.message }}</p></div>{% endif %}{# Audit batch C (M3): navigation only. With no registration-ID identity for a name, offer the same name in Race results
+   (every source, including runners without registration IDs). Nothing is joined or inferred by name. HORSE
+   identities are listed first, so page 1 without one means there is none. Not offered for an all-digit (ID) search. #}{% if found.page == 1 and found.query and not found.query.isdigit() and not found['items']|selectattr('kind', 'equalto', 'HORSE')|list %}
+<p class="crosslink" data-results-link><svg class="ico"><use href="#i-search"/></svg> No horse with a registration ID matches “{{ found.query }}” here. <a class="text-link" href="{{ url_for('results', horse=found.query, search=1) }}">Search Race results for “{{ found.query }}” →</a> Race results includes runners without registration IDs. Horses that share a name appear as separate records.</p>{% endif %}
+</div>
+{% endif %}
+{% if submitted and imported %}
+<div class="panel result-panel imported-matches"><div class="panel-heading"><div><span class="kicker">IMPORTED RACING FORMS / DEVELOPMENT DATABASE</span><h3>{{ imported|length }} imported record{{ '' if imported|length == 1 else 's' }}{% if q %} for “{{ q }}”{% endif %}</h3><p class="panel-sub">Each row is its own record. Imported horses are never joined to each other or to Equibase horses by name; a registration ID printed in the file is shown but has not been checked by the project.</p></div></div>
+<div class="table-scroll"><table><thead><tr><th>HORSE</th><th>RACE</th><th>DOCUMENT</th><th>IDENTITY</th><th></th></tr></thead><tbody>
+{% for m in imported %}<tr><td><strong>{{ m.horse_name }}</strong></td><td>{{ m.track|track_label }} · {{ m.race_date }} · R{{ m.race_number }}</td>
+<td>{{ 'Pre-race card' if m.document_class == 'PRE_RACE_CARD' else 'Result chart' }} <span class="dim">({{ m.provider|replace('_',' ') }})</span> <span class="status-badge status-dev">Development import{{ '' if m.document_class == 'PRE_RACE_CARD' else ' · unverified result' }}</span></td>
+<td>{% if m.registration_id %}<code>{{ m.registration_id }}</code> <span class="dim">from file</span>{% else %}<span class="dim">source-scoped</span>{% endif %}</td>
+<td><a class="btn btn-outline btn-small" href="{{ url_for('racing_form_entry', entry_id=m.entry_id) }}">Open record →</a></td></tr>{% endfor %}
+</tbody></table></div></div>
+{% endif %}
+{% endblock %}

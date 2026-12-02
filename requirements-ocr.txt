@@ -1,0 +1,16 @@
+# OPTIONAL: OCR for racing forms supplied as photos or scanned PDFs (Data import -> racing-form import).
+# Proposed in Phase 2C; versions are the ones tested on 2026-10-28. Install AFTER requirements.txt:
+#   & "$env:LOCALAPPDATA\OaklawnTabNet\venv\Scripts\python.exe" -m pip install -r requirements-ocr.txt
+# Without it, everything else works: XML, CSV and text-layer PDF imports are unaffected, and an uploaded image
+# or scan is reported as "needs OCR" with nothing extracted. All processing is local; no file leaves the PC.
+# Note: rapidocr-onnxruntime downloads nothing at run time; its models ship inside the package.
+
+rapidocr-onnxruntime==1.4.4
+onnxruntime==1.31.1
+opencv-python==5.0.0.93
+shapely==2.2.0
+pyclipper==1.4.0
+PyYAML==6.0.3
+protobuf==7.36.2
+flatbuffers==25.12.19
+pillow==12.3.0

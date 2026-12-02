@@ -1,0 +1,20 @@
+{% extends 'base.html' %}
+{% block page_label %}Import files{% endblock %}
+{% block title %}Reading Racing Form{% endblock %}
+{% block head_extra %}{% if active %}<meta http-equiv="refresh" content="3">{% endif %}{% endblock %}
+{% block content %}
+{% with import_step = 3 %}{% include '_import_steps.html' %}{% endwith %}
+{% include '_import_tabs.html' %}
+<div class="page-heading"><div><span class="kicker">RACING FORM IMPORT / READING {{ task.original_name }}</span><h1>{% if active %}Reading the <em>form</em>…{% elif task.status == 'INTERRUPTED' %}Reading <em>interrupted</em>{% else %}Reading <em>failed</em>{% endif %}</h1>
+<p>{% if active %}The page is read with OCR in the background, one file at a time. This page refreshes every 3 seconds and opens the review as soon as the reading is done. You can leave it and come back from Import files.{% else %}{{ task.message or 'The file could not be read.' }}{% endif %}</p></div>
+<span class="pill {{ 'pill-amber' if active else 'pill-red' }}" data-task-status="{{ task.status }}">{{ task.status }}</span></div>
+<section class="panel"><dl class="stat-list">
+  <div><dt>File</dt><dd>{{ task.original_name }}</dd></div>
+  <div><dt>Step</dt><dd data-task-progress>{{ task.progress or '—' }}{% if task.steps %} ({{ task.step or 0 }} of {{ task.steps }} pages done){% endif %}</dd></div>
+  <div><dt>Elapsed</dt><dd>{{ elapsed }} s{% if active %} · about 40 s per page{% endif %}</dd></div>
+  <div><dt>Nothing saved yet</dt><dd>You review every value before saving</dd></div>
+</dl>
+{% if not active %}<form method="POST" action="{{ url_for('racing_form_task_retry', task_id=task.task_id) }}" class="status-filter"><input type="hidden" name="_csrf" value="{{ csrf_token }}"><button class="btn btn-primary btn-small" type="submit">Retry reading this file</button></form>{% endif %}
+</section>
+<p><a class="text-link" href="{{ url_for('collector') }}">← Back to Import files</a></p>
+{% endblock %}

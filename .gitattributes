@@ -1,0 +1,2 @@
+# Store and check out every file byte-for-byte: no end-of-line conversion (overrides core.autocrlf=true).
+* -text

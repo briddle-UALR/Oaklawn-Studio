@@ -1,0 +1,28 @@
+{% extends 'base.html' %}
+{% block page_label %}AI Prediction Demo{% endblock %}
+{% block title %}Full-history model{% endblock %}
+{% block content %}
+<div class="demo-page">
+<div class="page-heading"><div><span class="kicker">ACADEMIC RESEARCH / INACTIVE MODEL / READ-ONLY</span><h1>Full-history model — <em>for future, unseen races</em></h1><p>After the held-out evaluation was frozen, the chosen setup was refitted on every eligible past race, so it has learned from as much history as possible.</p></div><span class="pill pill-amber">NO ACCURACY FIGURE</span></div>
+{% include '_demo_tabs.html' %}
+{% if error %}
+<section class="panel"><div class="empty"><span class="empty-mark">!</span><strong>The full-history model is unavailable</strong><p>{{ error }}</p><p class="muted-note">Nothing was guessed. The rest of Oaklawn Studio is unaffected.</p></div></section>
+{% else %}
+<section class="notice quiet demo-disclaimer"><svg class="ico"><use href="#i-shield"/></svg><div><strong>Why this page shows no predictions or score</strong>
+  <ul class="demo-list">
+    <li><b>Every eligible past race is in its training data,</b> so scoring those races would only measure memory. The independent evidence is on the Historical predictions tab.</li>
+    <li><b>It needs a race after {{ meta.training_cutoff }}.</b> The project has no later race card from an authorized source, so it has not scored any race.</li>
+    <li>The saved model is available for inspection. Studio uses its reduced CatBoost models for supported upcoming cards.</li>
+  </ul></div></section>
+<section class="panel"><div class="panel-heading"><div><span class="kicker">SAVED MODEL · SHA-256 CHECKED</span><h3>{{ meta.label }}</h3></div></div>
+  <dl class="detail-list demo-faq">
+    <dt>Training cutoff</dt><dd>{{ meta.training_cutoff }}</dd>
+    <dt>Trained on</dt><dd>{{ '{:,}'.format(meta.training_races) }} races and {{ '{:,}'.format(meta.training_runners) }} runners{% for k, v in meta.training_races_by_source.items() %}{{ ':' if loop.first else ',' }} {{ 'Equibase 2023' if k == 'equibase_2023' else 'Hong Kong CC0' }} {{ '{:,}'.format(v) }}{% endfor %}</dd>
+    <dt>Settings</dt><dd>Fixed by the frozen validation choice; nothing was tuned after the test result.</dd>
+    <dt>Status</dt><dd>{{ meta.status }}</dd>
+    <dt>Fitted</dt><dd>{{ meta.fitted_utc }}</dd>
+    <dt>Features ({{ meta.feature_labels|length }})</dt><dd>{{ meta.feature_labels|join(', ') }}</dd>
+  </dl></section>
+{% endif %}
+</div>
+{% endblock %}

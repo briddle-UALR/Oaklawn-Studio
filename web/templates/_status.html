@@ -1,0 +1,15 @@
+{% macro status_of(ver) -%}
+{%- set v = ver or '' -%}
+{%- if v == 'Official Equibase chart' -%}official|Official chart
+{%- elif v.startswith('Training history') -%}reviewed|Reviewed record
+{%- elif v.startswith('Imported chart') -%}dev|Development import · unverified result
+{%- elif v.startswith('Imported pre-race card') -%}dev|Development import · pre-race card
+{%- elif v.startswith('Manual import') -%}unverified|Unverified (manual import)
+{%- else -%}unverified|Unverified
+{%- endif -%}
+{%- endmacro %}
+
+{% macro status_badge(ver) -%}
+{%- set parts = status_of(ver).split('|') -%}
+<span class="status-badge status-{{ parts[0] }}" title="{{ ver }}">{{ parts[1] }}</span>
+{%- endmacro %}
